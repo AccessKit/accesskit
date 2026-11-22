@@ -51,8 +51,14 @@ objc2-ui-kit = { version = "0.2.0", features = [
 [dev-dependencies]
 example_common = { path = "../../example_common" }
 libtest-mimic = "0.8.2"
-objc2-foundation = { version = "0.2.0", features = ["NSObjCRuntime", "NSRunLoop"] }
+objc2-foundation = { version = "0.2.0", features = [
+    "NSObjCRuntime",
+    "NSRange",
+    "NSRunLoop",
+    "NSZone",
+] }
 objc2-ui-kit = { version = "0.2.0", features = [
+    "NSText",
     "UIApplication",
     "UIColor",
     "UIControl",
@@ -60,6 +66,8 @@ objc2-ui-kit = { version = "0.2.0", features = [
     "UISceneOptions",
     "UISceneSession",
     "UITextField",
+    "UITextInput",
+    "UITextInputTraits",
     "UIWindowScene",
 ] }
 
