@@ -13,7 +13,7 @@ use accesskit_consumer::{FilterResult, FullNodeId, NodeRef, Tree};
 use objc2::{
     ClassType, DeclaredClass, declare_class, msg_send_id,
     mutability::MainThreadOnly,
-    rc::Retained,
+    rc::{Allocated, Retained},
     runtime::{AnyObject, Bool},
 };
 use objc2_foundation::{CGRect, NSArray, NSObject, NSObjectProtocol, NSString};
@@ -23,9 +23,12 @@ use objc2_ui_kit::{
     UIAccessibilityTraitButton, UIAccessibilityTraitHeader, UIAccessibilityTraitImage,
     UIAccessibilityTraitLink, UIAccessibilityTraitNone, UIAccessibilityTraitNotEnabled,
     UIAccessibilityTraitSearchField, UIAccessibilityTraitSelected, UIAccessibilityTraitStaticText,
-    UIAccessibilityTraitUpdatesFrequently, UIAccessibilityTraits,
+    UIAccessibilityTraitUpdatesFrequently, UIAccessibilityTraits, UIResponder,
 };
-use std::rc::{Rc, Weak};
+use std::{
+    ffi::c_void,
+    rc::{Rc, Weak},
+};
 
 use crate::{
     context::Context,
@@ -238,6 +241,19 @@ declare_class!(
 
     #[allow(non_snake_case)]
     unsafe impl PlatformNode {
+        // Objective-C can't carry the ivars by value, so they come boxed.
+        #[method_id(initWithAccessKitIvars:container:)]
+        fn init_with_ivars(
+            this: Allocated<Self>,
+            ivars: *mut c_void,
+            container: &AnyObject,
+        ) -> Option<Retained<Self>> {
+            // SAFETY: `init_args` boxed the ivars and gave up ownership of them.
+            let ivars = unsafe { Box::from_raw(ivars.cast::<PlatformNodeIvars>()) };
+            let this = this.set_ivars(*ivars);
+            unsafe { msg_send_id![super(this), initWithAccessibilityContainer: container] }
+        }
+
         #[method_id(accessibilityContainer)]
         fn container(&self) -> Option<Retained<AnyObject>> {
             self.resolve_container()
@@ -474,11 +490,27 @@ impl PlatformNode {
         Retained::into_super(responder)
     }
 
+    pub(crate) fn as_ns_object(&self) -> &NSObject {
+        let element: &UIAccessibilityElement = self;
+        let responder: &UIResponder = element;
+        responder
+    }
+
     pub(crate) fn into_any_object(this: Retained<Self>) -> Retained<AnyObject> {
         Retained::into_super(Self::into_ns_object(this))
     }
 
     pub(crate) fn new(context: &Rc<Context>, node_id: FullNodeId) -> Option<Retained<Self>> {
+        let (ivars, container) = Self::init_args(context, node_id)?;
+        let this = context.mtm.alloc::<Self>();
+        Some(unsafe { msg_send_id![this, initWithAccessKitIvars: ivars, container: &*container] })
+    }
+
+    /// The ivars are leaked unless passed to `initWithAccessKitIvars:container:`.
+    pub(crate) fn init_args(
+        context: &Rc<Context>,
+        node_id: FullNodeId,
+    ) -> Option<(*mut c_void, Retained<AnyObject>)> {
         // UIAccessibilityElement's designated initializer is
         // `initWithAccessibilityContainer:`; plain `init` raises
         // NSInvalidArgumentException at runtime. Following Flutter's iOS
@@ -487,14 +519,14 @@ impl PlatformNode {
         // actual parent dynamically via the `accessibilityContainer` override.
         let view = context.view.load()?;
         let container = Retained::into_super(Retained::into_super(Retained::into_super(view)));
-        let this = context.mtm.alloc::<Self>().set_ivars(PlatformNodeIvars {
+        let ivars = Box::new(PlatformNodeIvars {
             context: Rc::downgrade(context),
             node_id,
         });
-        Some(unsafe { msg_send_id![super(this), initWithAccessibilityContainer: &*container] })
+        Some((Box::into_raw(ivars).cast(), container))
     }
 
-    fn resolve<F, T>(&self, f: F) -> Option<T>
+    pub(crate) fn resolve<F, T>(&self, f: F) -> Option<T>
     where
         F: FnOnce(&NodeRef) -> T,
     {
@@ -505,7 +537,7 @@ impl PlatformNode {
         Some(f(&node))
     }
 
-    fn resolve_with_context<F, T>(&self, f: F) -> Option<T>
+    pub(crate) fn resolve_with_context<F, T>(&self, f: F) -> Option<T>
     where
         F: FnOnce(&NodeRef, &Tree, &Rc<Context>) -> T,
     {

@@ -3,7 +3,9 @@
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
 
-use accesskit::{ActionHandler, ActivationHandler, DeactivationHandler, TreeUpdate};
+use accesskit::{
+    ActionHandler, ActivationHandler, DeactivationHandler, NodeId, TreeId, TreeUpdate,
+};
 use objc2::{
     ClassType, DeclaredClass,
     declare::ClassBuilder,
@@ -22,7 +24,7 @@ use objc2_foundation::{CGPoint, MainThreadMarker, NSArray, NSObject};
 use objc2_ui_kit::{UIView, UIWindow};
 use std::{ffi::c_void, ptr::null_mut, sync::Mutex};
 
-use crate::{Adapter, event::QueuedEvents};
+use crate::{Adapter, TextTokenizer, event::QueuedEvents};
 
 static SUBCLASSES: Mutex<Vec<(&'static AnyClass, &'static AnyClass)>> = Mutex::new(Vec::new());
 
@@ -361,6 +363,47 @@ impl SubclassingAdapter {
             .ivars()
             .adapter
             .update_if_active(update_factory)
+    }
+
+    /// See [`Adapter::set_text_input_view`].
+    ///
+    /// # Safety
+    ///
+    /// `view` must be a valid, unreleased pointer to a `UIView` that
+    /// conforms to `UITextInput`.
+    pub unsafe fn set_text_input_view(&self, view: *mut c_void, node_id: NodeId, tree_id: TreeId) {
+        unsafe {
+            self.associated
+                .ivars()
+                .adapter
+                .set_text_input_view(view, node_id, tree_id)
+        }
+    }
+
+    /// See [`Adapter::clear_text_input_view`].
+    pub fn clear_text_input_view(&self) {
+        self.associated.ivars().adapter.clear_text_input_view()
+    }
+
+    /// See [`Adapter::text_tokenizer`].
+    ///
+    /// # Safety
+    ///
+    /// `view` must be a valid, unreleased pointer to a `UIView` that
+    /// conforms to `UITextInput`.
+    pub unsafe fn text_tokenizer(&self, view: *mut c_void) -> Retained<TextTokenizer> {
+        unsafe { self.associated.ivars().adapter.text_tokenizer(view) }
+    }
+
+    /// See [`Adapter::redirect_accessibility_focus`].
+    ///
+    /// If a [`QueuedEvents`] instance is returned, the caller must call
+    /// [`QueuedEvents::raise`] on it.
+    pub fn redirect_accessibility_focus(&self) -> Option<QueuedEvents> {
+        self.associated
+            .ivars()
+            .adapter
+            .redirect_accessibility_focus()
     }
 }
 

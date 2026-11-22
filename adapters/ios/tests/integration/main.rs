@@ -5,8 +5,14 @@
 
 mod harness;
 mod subclassing_adapter;
+mod text;
+mod text_input;
 mod util;
 
 fn main() -> std::process::ExitCode {
-    harness::run(&[("subclassing_adapter", subclassing_adapter::TESTS)])
+    harness::run(&[
+        ("subclassing_adapter", subclassing_adapter::TESTS),
+        ("text", text::TESTS),
+        ("text_input", text_input::TESTS),
+    ])
 }

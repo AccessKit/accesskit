@@ -21,6 +21,7 @@ use crate::{
     context::Context,
     filters::{filter, filter_for_is_accessibility_element},
     node::{NodeWrapper, PlatformNode},
+    text_input::TextInputNode,
     util::{announcement_priority_high, announcement_priority_key, announcement_priority_low},
 };
 
@@ -218,7 +219,8 @@ fn layout_changed(old_node: &NodeRef, new_node: &NodeRef) -> bool {
             != new_node.map(|node| filter_for_is_accessibility_element(&node))
     }
     let (old, new) = (old_node.data(), new_node.data());
-    is_element_changed(Some(*old_node), Some(*new_node))
+    TextInputNode::is_needed_for(old_node) != TextInputNode::is_needed_for(new_node)
+        || is_element_changed(Some(*old_node), Some(*new_node))
         || is_element_changed(
             old_node.filtered_parent(&filter),
             new_node.filtered_parent(&filter),
@@ -398,6 +400,13 @@ mod tests {
         let mut search = text_input(&["hello"]);
         search[0].1.set_role(Role::SearchInput);
         assert!(compare(text_input(&["hello"]), search, layout_changed));
+    }
+
+    #[test]
+    fn becoming_read_only_changes_the_layout() {
+        let mut read_only = text_input(&["hello"]);
+        read_only[0].1.set_read_only();
+        assert!(compare(text_input(&["hello"]), read_only, layout_changed));
     }
 
     #[test]
