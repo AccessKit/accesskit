@@ -6,7 +6,7 @@
 use std::{cell::RefCell, ffi::c_void, ops::Range, rc::Rc};
 
 use accesskit::{
-    Action, ActionHandler, ActionRequest, ActivationHandler, Node, NodeId, Rect, Role,
+    Action, ActionData, ActionHandler, ActionRequest, ActivationHandler, Node, NodeId, Rect, Role,
     TextDirection, TextSelection, TreeId, TreeInfo, TreeUpdate,
 };
 use accesskit_ios::{Adapter, TextPosition, TextRange};
@@ -49,6 +49,7 @@ pub const TESTS: &[Test] = tests![
     focus_is_redirected_to_the_edited_input,
     focus_is_not_redirected_to_the_input_voiceover_is_on,
     the_edited_input_can_be_set_before_activation,
+    selecting_a_range_asks_the_application,
 ];
 
 const INPUT: NodeId = NodeId(0);
@@ -552,4 +553,19 @@ fn inactive_positions_follow_points() {
             Some(2..3)
         );
     }
+}
+
+fn selecting_a_range_asks_the_application() {
+    let fixture = Fixture::new(input(Role::TextInput, "a😀b", None));
+    let range = TextRange::new(mtm(), 1..3);
+    unsafe { fixture.text_input().setSelectedTextRange(Some(&range)) };
+    let actions = fixture.actions.borrow();
+    assert_eq!(actions.len(), 1);
+    assert_eq!(actions[0].action, Action::SetTextSelection);
+    let Some(ActionData::SetTextSelection(selection)) = &actions[0].data else {
+        panic!("no selection in {:?}", actions[0]);
+    };
+    let position = |position: accesskit::TextPosition| (position.node, position.character_index);
+    assert_eq!(position(selection.anchor), (RUN, 1));
+    assert_eq!(position(selection.focus), (RUN, 2));
 }

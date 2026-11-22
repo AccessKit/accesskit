@@ -13,7 +13,7 @@
 //! application's view while the node is being edited, and to an
 //! [`InactiveTextInput`] otherwise.
 
-use accesskit::{Action, Role};
+use accesskit::{Action, ActionData, ActionRequest, Role, TextSelection};
 use accesskit_consumer::{FullNodeId, NodeRef};
 use objc2::{
     ClassType, DeclaredClass, declare_class, msg_send, msg_send_id,
@@ -34,7 +34,12 @@ use objc2_ui_kit::{
 };
 use std::{ops::Range, rc::Rc};
 
-use crate::{context::Context, filters::filter, node::PlatformNode, text::InactiveTextInput};
+use crate::{
+    context::Context,
+    filters::filter,
+    node::PlatformNode,
+    text::{InactiveTextInput, TextRange},
+};
 
 /// A private trait that native text fields don't have. Left unmasked, it makes
 /// VoiceOver say "empty line" when the input is tapped and put the caret at
@@ -134,9 +139,19 @@ declare_class!(
             self.forward_edit_action(sel!(paste:), sender);
         }
 
+        // VoiceOver only announces a selection that changed by the time these
+        // return, so the application's view selects if it can.
+
+        #[method(select:)]
+        fn select(&self, sender: Option<&AnyObject>) {
+            self.perform_selection_action(sel!(select:), sender, word_at_caret);
+        }
+
         #[method(selectAll:)]
         fn select_all(&self, sender: Option<&AnyObject>) {
-            self.forward_edit_action(sel!(selectAll:), sender);
+            self.perform_selection_action(sel!(selectAll:), sender, |node| {
+                Some(node.document_range().to_text_selection())
+            });
         }
 
         #[method(delete:)]
@@ -146,7 +161,15 @@ declare_class!(
 
         #[method(canPerformAction:withSender:)]
         fn can_perform_action(&self, action: Sel, sender: Option<&AnyObject>) -> bool {
-            unsafe { self.surrogate().canPerformAction_withSender(action, sender) }
+            let view = self
+                .active_view()
+                .filter(|view| view.respondsToSelector(action));
+            match view {
+                Some(view) => unsafe { view.canPerformAction_withSender(action, sender) },
+                None => self.can_select(action).unwrap_or_else(|| unsafe {
+                    self.surrogate().canPerformAction_withSender(action, sender)
+                }),
+            }
         }
     }
 
@@ -214,9 +237,15 @@ declare_class!(
             unsafe { self.text_input().selectedTextRange() }
         }
 
+        // Unless the node is being edited, the selection only changes once the
+        // application agrees to it.
         #[method(setSelectedTextRange:)]
         fn setSelectedTextRange(&self, range: Option<&UITextRange>) {
-            unsafe { self.text_input().setSelectedTextRange(range) }
+            if self.active_view().is_some() {
+                unsafe { self.text_input().setSelectedTextRange(range) }
+            } else if let Some(range) = range.and_then(TextRange::range) {
+                self.request_selection(|node| utf16_selection(node, range));
+            }
         }
 
         #[method_id(markedTextRange)]
@@ -469,18 +498,20 @@ impl TextInputNode {
         unsafe { msg_send_id![super(this), initWithAccessKitIvars: ivars, container: &*container] }
     }
 
+    fn active_view(&self) -> Option<Retained<UIView>> {
+        self.resolve_with_context(|node, _, context| {
+            let active = context.active_text_input.borrow();
+            let active = active
+                .as_ref()
+                .filter(|active| node.locate() == (active.node_id, active.tree_id))?;
+            active.view.load()
+        })
+        .flatten()
+    }
+
     /// The inactive stand-in is brought up to date first.
     fn surrogate(&self) -> Retained<UIView> {
-        let active_view = self
-            .resolve_with_context(|node, _, context| {
-                let active = context.active_text_input.borrow();
-                let active = active
-                    .as_ref()
-                    .filter(|active| node.locate() == (active.node_id, active.tree_id))?;
-                active.view.load()
-            })
-            .flatten();
-        if let Some(view) = active_view {
+        if let Some(view) = self.active_view() {
             return view;
         }
 
@@ -499,6 +530,75 @@ impl TextInputNode {
         unsafe { Retained::cast(self.surrogate()) }
     }
 
+    fn request_selection(&self, selection: impl FnOnce(&NodeRef) -> Option<TextSelection>) -> bool {
+        self.resolve_with_context(|node, tree, context| {
+            if !can_set_selection(node) {
+                return false;
+            }
+            let (Some(selection), Some((target_node, target_tree))) =
+                (selection(node), tree.state().locate_node(node.id()))
+            else {
+                return false;
+            };
+            context.do_action(ActionRequest {
+                action: Action::SetTextSelection,
+                target_tree,
+                target_node,
+                data: Some(ActionData::SetTextSelection(selection)),
+            });
+            true
+        })
+        .unwrap_or(false)
+    }
+
+    /// Offered when `UITextField` offers them.
+    fn can_select(&self, action: Sel) -> Option<bool> {
+        let is_select = action == sel!(select:);
+        if !is_select && action != sel!(selectAll:) {
+            return None;
+        }
+        if self.active_view().is_none() {
+            return Some(false);
+        }
+        let can_select = self.resolve(|node| {
+            if !can_set_selection(node) || node.document_range().is_degenerate() {
+                return false;
+            }
+            match node.text_selection() {
+                Some(selection) if is_select => selection.is_degenerate(),
+                Some(selection) => {
+                    selection.to_text_selection() != node.document_range().to_text_selection()
+                }
+                None => !is_select,
+            }
+        });
+        Some(can_select.unwrap_or(false))
+    }
+
+    fn perform_selection_action(
+        &self,
+        action: Sel,
+        sender: Option<&AnyObject>,
+        selection: impl FnOnce(&NodeRef) -> Option<TextSelection>,
+    ) {
+        if self.active_view().is_some() && !self.forward_selection_action(action, sender) {
+            self.request_selection(selection);
+        }
+    }
+
+    fn forward_selection_action(&self, action: Sel, sender: Option<&AnyObject>) -> bool {
+        let Some(view) = self
+            .active_view()
+            .filter(|view| view.respondsToSelector(action))
+        else {
+            return false;
+        };
+        unsafe {
+            let _: *mut AnyObject = msg_send![&*view, performSelector: action, withObject: sender];
+        }
+        true
+    }
+
     fn forward_edit_action(&self, action: Sel, sender: Option<&AnyObject>) {
         let surrogate = self.surrogate();
         if surrogate.respondsToSelector(action) {
@@ -510,7 +610,36 @@ impl TextInputNode {
     }
 }
 
-fn contents(node: &NodeRef) -> (String, Option<Range<usize>>) {
+fn can_set_selection(node: &NodeRef) -> bool {
+    node.supports_text_ranges() && node.supports_action(Action::SetTextSelection, &filter)
+}
+
+fn word_at_caret(node: &NodeRef) -> Option<TextSelection> {
+    let caret = node.text_selection_focus()?;
+    let start = if caret.is_word_start() {
+        caret
+    } else {
+        caret.backward_to_word_start()
+    };
+    // AccessKit's words run up to the next one, while UIKit's end before the
+    // whitespace that follows them.
+    let mut range = start.to_degenerate_range();
+    range.set_end(start.forward_to_word_end());
+    while !range.is_degenerate() && range.text().ends_with(char::is_whitespace) {
+        range.set_end(range.end().backward_to_character_start());
+    }
+    Some(range.to_text_selection())
+}
+
+fn utf16_selection(node: &NodeRef, range: Range<usize>) -> Option<TextSelection> {
+    let start = node.text_position_from_global_utf16_index(range.start)?;
+    let end = node.text_position_from_global_utf16_index(range.end)?;
+    let mut range = start.to_degenerate_range();
+    range.set_end(end);
+    Some(range.to_text_selection())
+}
+
+pub(crate) fn contents(node: &NodeRef) -> (String, Option<Range<usize>>) {
     if !node.supports_text_ranges() {
         return (node.value().unwrap_or_default(), None);
     }
@@ -525,10 +654,10 @@ mod tests {
     use super::*;
     use accesskit::{Node, NodeId, TreeId, TreeInfo, TreeUpdate};
 
-    fn is_needed_for(node: Node) -> bool {
+    fn with_root<R>(nodes: Vec<(NodeId, Node)>, f: impl FnOnce(&NodeRef) -> R) -> R {
         let tree = accesskit_consumer::Tree::new(
             TreeUpdate {
-                nodes: vec![(NodeId(0), node)],
+                nodes,
                 tree: Some(TreeInfo::new(NodeId(0))),
                 tree_id: TreeId::ROOT,
                 focus: NodeId(0),
@@ -536,11 +665,57 @@ mod tests {
             false,
         );
         let state = tree.state();
-        TextInputNode::is_needed_for(
-            &state
-                .node_by_tree_local_id(NodeId(0), TreeId::ROOT)
-                .unwrap(),
-        )
+        f(&state
+            .node_by_tree_local_id(NodeId(0), TreeId::ROOT)
+            .unwrap())
+    }
+
+    fn is_needed_for(node: Node) -> bool {
+        with_root(vec![(NodeId(0), node)], TextInputNode::is_needed_for)
+    }
+
+    /// `runs` are (text, word starts) pairs, and the result (text run,
+    /// character index) pairs.
+    fn word_at(runs: &[(&str, &[u8])], caret: usize) -> Option<((u64, usize), (u64, usize))> {
+        let mut input = Node::new(Role::MultilineTextInput);
+        input.set_children((1..=runs.len() as u64).map(NodeId).collect::<Vec<_>>());
+        input.set_text_selection(TextSelection {
+            anchor: accesskit::TextPosition {
+                node: NodeId(1),
+                character_index: caret,
+            },
+            focus: accesskit::TextPosition {
+                node: NodeId(1),
+                character_index: caret,
+            },
+        });
+        let mut nodes = vec![(NodeId(0), input)];
+        for (index, (text, word_starts)) in runs.iter().enumerate() {
+            let mut run = Node::new(Role::TextRun);
+            run.set_value(*text);
+            run.set_character_lengths(text.chars().map(|c| c.len_utf8() as u8).collect::<Vec<_>>());
+            run.set_word_starts(*word_starts);
+            nodes.push((NodeId(index as u64 + 1), run));
+        }
+        with_root(nodes, |node| {
+            let selection = word_at_caret(node)?;
+            let position =
+                |position: accesskit::TextPosition| (position.node.0, position.character_index);
+            Some((position(selection.anchor), position(selection.focus)))
+        })
+    }
+
+    #[test]
+    fn selected_words_leave_out_the_space_after_them() {
+        let runs: &[(&str, &[u8])] = &[("hello world", &[0, 6])];
+        assert_eq!(word_at(runs, 2), Some(((1, 0), (1, 5))));
+        assert_eq!(word_at(runs, 8), Some(((1, 6), (1, 11))));
+    }
+
+    #[test]
+    fn selected_words_leave_out_the_line_break_after_them() {
+        let runs: &[(&str, &[u8])] = &[("hello\n", &[0]), ("world", &[0])];
+        assert_eq!(word_at(runs, 2), Some(((1, 0), (1, 5))));
     }
 
     #[test]
