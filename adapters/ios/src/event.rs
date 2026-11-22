@@ -3,7 +3,7 @@
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
 
-use accesskit::Live;
+use accesskit::{Live, Role};
 use accesskit_consumer::{FilterResult, FullNodeId, NodeRef, TreeChangeHandler};
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2_foundation::{
@@ -19,7 +19,7 @@ use std::rc::Rc;
 
 use crate::{
     context::Context,
-    filters::filter,
+    filters::{filter, filter_for_is_accessibility_element},
     node::{NodeWrapper, PlatformNode},
     util::{announcement_priority_high, announcement_priority_key, announcement_priority_low},
 };
@@ -204,6 +204,31 @@ impl EventGenerator {
     }
 }
 
+/// Other changes, like a text input's value, don't count: the notification
+/// would interrupt VoiceOver while it echoes typing. Children make a node a
+/// container, except text runs, which change whenever a line wraps.
+fn layout_changed(old_node: &NodeRef, new_node: &NodeRef) -> bool {
+    fn children(node: &NodeRef) -> impl Iterator<Item = FullNodeId> {
+        node.children()
+            .filter(|child| child.role() != Role::TextRun)
+            .map(|child| child.id())
+    }
+    fn is_element_changed(old_node: Option<NodeRef>, new_node: Option<NodeRef>) -> bool {
+        old_node.map(|node| filter_for_is_accessibility_element(&node))
+            != new_node.map(|node| filter_for_is_accessibility_element(&node))
+    }
+    let (old, new) = (old_node.data(), new_node.data());
+    is_element_changed(Some(*old_node), Some(*new_node))
+        || is_element_changed(
+            old_node.filtered_parent(&filter),
+            new_node.filtered_parent(&filter),
+        )
+        || old_node.role() != new_node.role()
+        || old.bounds() != new.bounds()
+        || old.transform() != new.transform()
+        || !children(old_node).eq(children(new_node))
+}
+
 impl TreeChangeHandler for EventGenerator {
     fn node_added(&mut self, node: &NodeRef) {
         if filter(node) != FilterResult::Include {
@@ -233,11 +258,11 @@ impl TreeChangeHandler for EventGenerator {
             return;
         }
 
-        if new_included {
+        let was_filtered_out = old_filter_result != FilterResult::Include;
+        if new_included && (was_filtered_out || layout_changed(old_node, new_node)) {
             self.insert_layout_changed_event_if_needed();
         }
 
-        let was_filtered_out = old_filter_result != FilterResult::Include;
         if let Some(label) = NodeWrapper(new_node).label() {
             if new_node.live() != Live::Off
                 && (Some(&label) != NodeWrapper(old_node).label().as_ref()
@@ -266,5 +291,142 @@ impl TreeChangeHandler for EventGenerator {
             return;
         }
         self.remove_node(node.id());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use accesskit::{Action, Affine, Node, NodeId, Rect, TreeId, TreeInfo, TreeUpdate};
+    use accesskit_consumer::Tree;
+
+    const ROOT: NodeId = NodeId(0);
+
+    fn tree(nodes: Vec<(NodeId, Node)>) -> Tree {
+        Tree::new(
+            TreeUpdate {
+                nodes,
+                tree: Some(TreeInfo::new(ROOT)),
+                tree_id: TreeId::ROOT,
+                focus: ROOT,
+            },
+            false,
+        )
+    }
+
+    fn compare<R>(
+        old: Vec<(NodeId, Node)>,
+        new: Vec<(NodeId, Node)>,
+        f: impl FnOnce(&NodeRef, &NodeRef) -> R,
+    ) -> R {
+        compare_node(old, new, ROOT, f)
+    }
+
+    fn compare_node<R>(
+        old: Vec<(NodeId, Node)>,
+        new: Vec<(NodeId, Node)>,
+        id: NodeId,
+        f: impl FnOnce(&NodeRef, &NodeRef) -> R,
+    ) -> R {
+        let (old, new) = (tree(old), tree(new));
+        let (old, new) = (old.state(), new.state());
+        f(
+            &old.node_by_tree_local_id(id, TreeId::ROOT).unwrap(),
+            &new.node_by_tree_local_id(id, TreeId::ROOT).unwrap(),
+        )
+    }
+
+    fn text_input(runs: &[&str]) -> Vec<(NodeId, Node)> {
+        let run_ids = (1..=runs.len() as u64).map(NodeId);
+        let mut input = Node::new(Role::TextInput);
+        input.set_bounds(Rect::new(0.0, 0.0, 100.0, 20.0));
+        input.set_children(run_ids.clone().collect::<Vec<_>>());
+        let mut nodes = vec![(ROOT, input)];
+        for (id, text) in run_ids.zip(runs) {
+            let mut run = Node::new(Role::TextRun);
+            run.set_value(*text);
+            run.set_character_lengths(text.chars().map(|c| c.len_utf8() as u8).collect::<Vec<_>>());
+            nodes.push((id, run));
+        }
+        nodes
+    }
+
+    fn group(children: &[u64]) -> Vec<(NodeId, Node)> {
+        let mut group = Node::new(Role::Group);
+        group.set_children(children.iter().copied().map(NodeId).collect::<Vec<_>>());
+        let mut nodes = vec![(ROOT, group)];
+        nodes.extend(
+            children
+                .iter()
+                .map(|id| (NodeId(*id), Node::new(Role::Button))),
+        );
+        nodes
+    }
+
+    #[test]
+    fn typing_does_not_change_the_layout() {
+        let changed = compare(
+            text_input(&["hello"]),
+            text_input(&["hello!"]),
+            layout_changed,
+        );
+        assert!(!changed);
+    }
+
+    #[test]
+    fn wrapping_a_line_does_not_change_the_layout() {
+        let changed = compare(
+            text_input(&["hello world"]),
+            text_input(&["hello ", "world"]),
+            layout_changed,
+        );
+        assert!(!changed);
+    }
+
+    #[test]
+    fn moving_changes_the_layout() {
+        let mut moved = text_input(&["hello"]);
+        moved[0].1.set_bounds(Rect::new(0.0, 20.0, 100.0, 40.0));
+        assert!(compare(text_input(&["hello"]), moved, layout_changed));
+        let mut scaled = text_input(&["hello"]);
+        scaled[0].1.set_transform(Affine::scale(2.0));
+        assert!(compare(text_input(&["hello"]), scaled, layout_changed));
+    }
+
+    #[test]
+    fn changing_the_role_changes_the_layout() {
+        let mut search = text_input(&["hello"]);
+        search[0].1.set_role(Role::SearchInput);
+        assert!(compare(text_input(&["hello"]), search, layout_changed));
+    }
+
+    #[test]
+    fn changing_the_children_changes_the_layout() {
+        assert!(!compare(group(&[1]), group(&[1]), layout_changed));
+        assert!(compare(group(&[1]), group(&[1, 2]), layout_changed));
+        assert!(compare(group(&[1, 2]), group(&[2, 1]), layout_changed));
+    }
+
+    fn labelled_group() -> Vec<(NodeId, Node)> {
+        let mut nodes = group(&[1]);
+        nodes[1].1.set_label("OK");
+        nodes
+    }
+
+    #[test]
+    fn becoming_an_element_changes_the_layout() {
+        let mut clickable = labelled_group();
+        clickable[0].1.add_action(Action::Click);
+        assert!(compare(labelled_group(), clickable, layout_changed));
+    }
+
+    #[test]
+    fn making_the_parent_a_container_changes_the_layout() {
+        assert!(compare_node(
+            group(&[1]),
+            labelled_group(),
+            NodeId(1),
+            layout_changed
+        ));
     }
 }
