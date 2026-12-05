@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.3.0](https://github.com/AccessKit/accesskit/compare/accesskit_ios-v0.2.2...accesskit_ios-v0.3.0) (2026-12-05)
+
+
+### Features
+
+* Support text inputs on iOS ([#884](https://github.com/AccessKit/accesskit/issues/884)) ([abb8c35](https://github.com/AccessKit/accesskit/commit/abb8c35a38063f5f2f5e29218932ad10c8220eaf))
+
+
+### Bug Fixes
+
+* Expose children of focusable iOS containers to VoiceOver ([#873](https://github.com/AccessKit/accesskit/issues/873)) ([15e7bbc](https://github.com/AccessKit/accesskit/commit/15e7bbcbac41be459c1791b95c838c071e5a2ecb))
+* Only hit-test iOS accessibility elements ([#862](https://github.com/AccessKit/accesskit/issues/862)) ([432d066](https://github.com/AccessKit/accesskit/commit/432d06659e0a6708fb206e266d65752dd372deeb))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * accesskit_consumer bumped from 0.39.2 to 0.39.3
+
 ## [0.2.2](https://github.com/AccessKit/accesskit/compare/accesskit_ios-v0.2.1...accesskit_ios-v0.2.2) (2026-10-25)
 
 
