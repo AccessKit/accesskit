@@ -27,6 +27,9 @@
 mod context;
 mod filters;
 mod node;
+mod text;
+pub use text::{TextPosition, TextRange, TextSelectionRect, TextTokenizer};
+mod text_input;
 mod util;
 
 mod adapter;

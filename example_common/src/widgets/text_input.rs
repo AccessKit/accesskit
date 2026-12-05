@@ -1,6 +1,6 @@
 use accesskit::{
-    Action, ActionData, ActionRequest, Node, NodeId, Rect, Role, TextDirection, TextPosition,
-    TextSelection,
+    Action, ActionData, ActionRequest, Affine, Node, NodeId, Point, Rect, Role, TextDirection,
+    TextPosition, TextSelection,
 };
 use std::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
@@ -307,6 +307,160 @@ fn wrap(characters: &[&str], width: usize) -> Vec<Line> {
     }
 }
 
+/// The line a caret before the character at `index` is on: at a soft line
+/// break, the one starting there.
+fn line_index(lines: &[Line], index: usize) -> usize {
+    lines
+        .iter()
+        .rposition(|line| line.start <= index)
+        .unwrap_or(0)
+}
+
+fn line_end(lines: &[Line], line_index: usize) -> usize {
+    let end = lines[line_index].end;
+    if line_index + 1 == lines.len() {
+        end
+    } else {
+        end - 1
+    }
+}
+
+fn vertical_move(lines: &[Line], index: usize, count: isize) -> usize {
+    let line_index = line_index(lines, index);
+    let column = index - lines[line_index].start;
+    let target = line_index
+        .checked_add_signed(count)
+        .filter(|target| *target < lines.len());
+    match target {
+        Some(target) => (lines[target].start + column).min(line_end(lines, target)),
+        None if count > 0 => lines[lines.len() - 1].end,
+        None => 0,
+    }
+}
+
+/// Where the characters of a [`TextInput`] are, in the window's coordinates,
+/// as AccessKit places the nodes of the tree.
+///
+/// Offsets are byte offsets into the text, rounded to character boundaries.
+#[derive(Clone, Debug)]
+pub struct TextLayout {
+    /// Where each character starts in the text, followed by the text's
+    /// length.
+    character_offsets: Vec<usize>,
+    is_hard_line_break: Vec<bool>,
+    lines: Vec<Line>,
+    origin: Point,
+    transform: Affine,
+}
+
+impl TextLayout {
+    pub(crate) fn with_transform(mut self, transform: Affine) -> Self {
+        self.transform = transform;
+        self
+    }
+
+    fn character_index(&self, offset: usize) -> usize {
+        self.character_offsets
+            .partition_point(|start| *start < offset)
+            .min(self.character_offsets.len() - 1)
+    }
+
+    fn local_caret(&self, index: usize) -> (f64, f64) {
+        let line_index = line_index(&self.lines, index);
+        let column = index - self.lines[line_index].start;
+        (
+            self.origin.x + (column as f32 * CHARACTER_WIDTH) as f64,
+            self.origin.y + line_index as f64 * LINE_HEIGHT,
+        )
+    }
+
+    fn local_range_bounds(&self, range: Range<usize>) -> Vec<Rect> {
+        let mut rects = Vec::<(usize, Rect)>::new();
+        for index in range {
+            let line_index = line_index(&self.lines, index);
+            let (x0, y0) = self.local_caret(index);
+            let width = if self.is_hard_line_break[index] {
+                0.0
+            } else {
+                CHARACTER_WIDTH as f64
+            };
+            match rects.last_mut() {
+                Some((line, rect)) if *line == line_index => rect.x1 = x0 + width,
+                _ => rects.push((line_index, Rect::new(x0, y0, x0 + width, y0 + LINE_HEIGHT))),
+            }
+        }
+        rects.into_iter().map(|(_, rect)| rect).collect()
+    }
+
+    fn transform_rect(&self, rect: Rect) -> Rect {
+        self.transform.transform_rect_bbox(rect)
+    }
+
+    /// A rectangle without width, before the character at `offset`.
+    pub fn caret_bounds(&self, offset: usize) -> Rect {
+        let (x, y) = self.local_caret(self.character_index(offset));
+        self.transform_rect(Rect::new(x, y, x, y + LINE_HEIGHT))
+    }
+
+    /// The bounds of the characters in `range`, one rectangle per line.
+    pub fn range_bounds(&self, range: Range<usize>) -> Vec<Rect> {
+        let range = self.character_index(range.start)..self.character_index(range.end);
+        self.local_range_bounds(range)
+            .into_iter()
+            .map(|rect| self.transform_rect(rect))
+            .collect()
+    }
+
+    /// The character boundary in `range` closest to `point`, on the closest
+    /// line.
+    pub fn offset_at_point(&self, point: Point, range: Range<usize>) -> usize {
+        let point = self.transform.inverse() * point;
+        let range = self.character_index(range.start)..=self.character_index(range.end);
+        let index = range
+            .min_by(|a, b| {
+                let distance = |index| {
+                    let (x, y) = self.local_caret(index);
+                    (
+                        distance_outside(point.y, y, y + LINE_HEIGHT),
+                        (point.x - x).abs(),
+                    )
+                };
+                distance(*a).partial_cmp(&distance(*b)).unwrap()
+            })
+            .unwrap_or(0);
+        self.character_offsets[index]
+    }
+
+    /// The offset `count` lines below `offset`, or above if negative, in the
+    /// same column as far as the line allows. Going past the first or last
+    /// line goes to the start or end of the text.
+    pub fn vertical_offset(&self, offset: usize, count: isize) -> usize {
+        let index = vertical_move(&self.lines, self.character_index(offset), count);
+        self.character_offsets[index]
+    }
+
+    /// The byte range of the character closest to `point`, on the closest
+    /// line.
+    pub fn character_at_point(&self, point: Point) -> Option<Range<usize>> {
+        let point = self.transform.inverse() * point;
+        let index = (0..self.character_offsets.len() - 1).min_by(|a, b| {
+            let distance = |index| {
+                let rect = self.local_range_bounds(index..index + 1)[0];
+                (
+                    distance_outside(point.y, rect.y0, rect.y1),
+                    distance_outside(point.x, rect.x0, rect.x1),
+                )
+            };
+            distance(*a).partial_cmp(&distance(*b)).unwrap()
+        })?;
+        Some(self.character_offsets[index]..self.character_offsets[index + 1])
+    }
+}
+
+fn distance_outside(value: f64, start: f64, end: f64) -> f64 {
+    (start - value).max(value - end).max(0.0)
+}
+
 /// A text input.
 ///
 /// The text is exposed as text runs, so that assistive technologies can
@@ -456,40 +610,9 @@ impl<M> TextInput<M> {
             - 1
     }
 
-    fn character_count(&self) -> usize {
-        self.character_offsets.len() - 1
-    }
-
-    fn line_index(&self, index: usize) -> usize {
-        self.lines
-            .iter()
-            .rposition(|line| line.start <= index)
-            .unwrap_or(0)
-    }
-
-    fn line_end(&self, line_index: usize) -> usize {
-        let end = self.lines[line_index].end;
-        if line_index + 1 == self.lines.len() {
-            end
-        } else {
-            end - 1
-        }
-    }
-
     fn vertical_move(&self, down: bool) -> usize {
         let focus = self.character_index(self.state.focus);
-        let line_index = self.line_index(focus);
-        let column = focus - self.lines[line_index].start;
-        let target = if down {
-            Some(line_index + 1).filter(|target| *target < self.lines.len())
-        } else {
-            line_index.checked_sub(1)
-        };
-        match target {
-            Some(target) => (self.lines[target].start + column).min(self.line_end(target)),
-            None if down => self.character_count(),
-            None => 0,
-        }
+        vertical_move(&self.lines, focus, if down { 1 } else { -1 })
     }
 
     /// The position of the character containing the byte at `offset` in the
@@ -581,7 +704,7 @@ impl<M: Clone> Widget<M> for TextInput<M> {
         }
         let is_multiline = self.input_type == InputType::Multiline;
         let extend = event.modifiers.shift;
-        let line_index = self.line_index(self.character_index(self.state.focus));
+        let line_index = line_index(&self.lines, self.character_index(self.state.focus));
         let mut state = self.state.clone();
         state.composition = None;
         match event.key {
@@ -606,7 +729,10 @@ impl<M: Clone> Widget<M> for TextInput<M> {
             Key::Home => {
                 state.move_to(self.character_offsets[self.lines[line_index].start], extend)
             }
-            Key::End => state.move_to(self.character_offsets[self.line_end(line_index)], extend),
+            Key::End => state.move_to(
+                self.character_offsets[line_end(&self.lines, line_index)],
+                extend,
+            ),
         }
         self.respond(state)
     }
@@ -634,6 +760,21 @@ impl<M: Clone> Widget<M> for TextInput<M> {
             }
             _ => Response::Ignored,
         }
+    }
+
+    fn text_layout(&self) -> Option<TextLayout> {
+        let characters = &self.state.text;
+        Some(TextLayout {
+            character_offsets: self.character_offsets.clone(),
+            is_hard_line_break: self
+                .character_offsets
+                .windows(2)
+                .map(|offsets| is_hard_line_break(&characters[offsets[0]..offsets[1]]))
+                .collect(),
+            lines: self.lines.clone(),
+            origin: Point::new(self.bounds.x0 + PADDING, self.bounds.y0 + PADDING),
+            transform: Affine::IDENTITY,
+        })
     }
 
     fn text_input(&self) -> Option<TextInputInfo> {

@@ -25,11 +25,14 @@ objc2-foundation = { version = "0.2.0", features = [
     "NSAttributedString",
     "NSDictionary",
     "NSNotification",
+    "NSRange",
     "NSString",
     "NSValue",
     "NSThread",
+    "NSZone",
 ] }
 objc2-ui-kit = { version = "0.2.0", features = [
+    "NSText",
     "UIAccessibility",
     "UIAccessibilityConstants",
     "UIAccessibilityContainer",
@@ -38,6 +41,8 @@ objc2-ui-kit = { version = "0.2.0", features = [
     "UIGeometry",
     "UIResponder",
     "UIScreen",
+    "UITextInput",
+    "UITextInputTraits",
     "UIView",
     "UIViewController",
     "UIWindow",
@@ -46,13 +51,23 @@ objc2-ui-kit = { version = "0.2.0", features = [
 [dev-dependencies]
 example_common = { path = "../../example_common" }
 libtest-mimic = "0.8.2"
-objc2-foundation = { version = "0.2.0", features = ["NSObjCRuntime", "NSRunLoop"] }
+objc2-foundation = { version = "0.2.0", features = [
+    "NSObjCRuntime",
+    "NSRange",
+    "NSRunLoop",
+    "NSZone",
+] }
 objc2-ui-kit = { version = "0.2.0", features = [
+    "NSText",
     "UIApplication",
     "UIColor",
+    "UIControl",
     "UIScene",
     "UISceneOptions",
     "UISceneSession",
+    "UITextField",
+    "UITextInput",
+    "UITextInputTraits",
     "UIWindowScene",
 ] }
 

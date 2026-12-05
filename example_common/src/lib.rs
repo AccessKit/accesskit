@@ -17,7 +17,8 @@ use std::{
     time::{Duration, Instant},
 };
 use widgets::{
-    ImeEdit, Response, ScrollPosition, TextInputInfo, TextInputState, Widget, Window, bubble, visit,
+    ImeEdit, Response, ScrollPosition, TextInputInfo, TextInputState, TextLayout, Widget, Window,
+    bubble, visit,
 };
 
 /// The title of the example's window.
@@ -37,6 +38,12 @@ struct Viewport {
     scale_factor: f64,
     safe_area_inset: Vec2,
     size: Size,
+}
+
+impl Viewport {
+    fn logical_to_window(&self) -> Affine {
+        Affine::translate(self.safe_area_inset) * Affine::scale(self.scale_factor)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -112,10 +119,7 @@ impl Model {
         if let Some(viewport) = &self.viewport {
             root = root
                 .with_bounds(Rect::from_origin_size((0.0, 0.0), viewport.size))
-                .with_transform(
-                    Affine::translate(viewport.safe_area_inset)
-                        * Affine::scale(viewport.scale_factor),
-                );
+                .with_transform(viewport.logical_to_window());
         }
         let size = self.viewport.map_or(DEFAULT_SIZE, |viewport| viewport.size);
         let root = match &self.screen {
@@ -266,22 +270,47 @@ impl UiState {
 
     /// The state of the focused text input, if any.
     pub fn focused_text_input(&self) -> Option<TextInputInfo> {
-        let focus = self.model.focus;
+        self.text_input(self.model.focus)
+    }
+
+    /// The state of the text input `id`, if it is one.
+    pub fn text_input(&self, id: NodeId) -> Option<TextInputInfo> {
         let view = self.model.view();
         let mut result = None;
         visit(&view.root, &mut |widget| {
-            if widget.id() == focus {
+            if widget.id() == id {
                 result = widget.text_input();
             }
         });
         result
     }
 
+    /// Where the characters of the text input `id` are, if it is one.
+    pub fn text_layout(&self, id: NodeId) -> Option<TextLayout> {
+        let view = self.model.view();
+        let mut result = None;
+        visit(&view.root, &mut |widget| {
+            if widget.id() == id {
+                result = widget.text_layout();
+            }
+        });
+        let transform = self
+            .model
+            .viewport
+            .map_or(Affine::IDENTITY, |viewport| viewport.logical_to_window());
+        result.map(|layout| layout.with_transform(transform))
+    }
+
     /// Handles an edit from the platform's input method. Returns whether it
     /// was handled.
     pub fn edit_focused_text(&mut self, edit: &ImeEdit) -> bool {
-        let focus = self.model.focus;
-        let response = bubble(&self.model.view().root, focus, &mut |widget| {
+        self.edit_text(self.model.focus, edit)
+    }
+
+    /// Handles an edit to the text input `id`, which an input method may
+    /// still be making after focus moved on.
+    pub fn edit_text(&mut self, id: NodeId, edit: &ImeEdit) -> bool {
+        let response = bubble(&self.model.view().root, id, &mut |widget| {
             widget.on_ime_edit(edit)
         });
         self.handle_response(response)

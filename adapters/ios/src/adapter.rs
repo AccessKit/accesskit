@@ -42,10 +42,13 @@ use std::rc::{Rc, Weak};
 use std::{ffi::c_void, ptr::null_mut};
 
 use crate::{
-    context::{ActionHandlerNoMut, ActionHandlerWrapper, Context},
+    context::{
+        ActionHandlerNoMut, ActionHandlerWrapper, ActiveTextInput, ActiveTextInputCell, Context,
+    },
     event::{EventGenerator, QueuedEvents, layout_event, screen_changed_event},
     filters::{element_at_point, filter},
     node::PlatformNode,
+    text::TextTokenizer,
     util::from_cg_point,
 };
 
@@ -55,6 +58,7 @@ enum State {
     Inactive {
         view: WeakId<UIView>,
         action_handler: Rc<dyn ActionHandlerNoMut>,
+        active_text_input: ActiveTextInputCell,
         mtm: MainThreadMarker,
     },
     Placeholder {
@@ -70,6 +74,7 @@ impl Debug for State {
             State::Inactive {
                 view,
                 action_handler: _,
+                active_text_input: _,
                 mtm,
             } => f
                 .debug_struct("Inactive")
@@ -129,7 +134,7 @@ fn get_or_init_context(
     state: &RefCell<State>,
     activation_handler: &ActivationHandlerCell,
 ) -> Rc<Context> {
-    let (view, action_handler, mtm) = {
+    let (view, action_handler, active_text_input, mtm) = {
         let state = state.borrow();
         match &*state {
             State::Active(context) => return Rc::clone(context),
@@ -140,8 +145,14 @@ fn get_or_init_context(
             State::Inactive {
                 view,
                 action_handler,
+                active_text_input,
                 mtm,
-            } => (view.clone(), Rc::clone(action_handler), *mtm),
+            } => (
+                view.clone(),
+                Rc::clone(action_handler),
+                Rc::clone(active_text_input),
+                *mtm,
+            ),
         }
     };
 
@@ -157,7 +168,7 @@ fn get_or_init_context(
         State::Inactive { .. } => match initial {
             Some(initial_state) => {
                 let tree = Tree::new(initial_state, true);
-                let context = Context::new(view, tree, action_handler, mtm);
+                let context = Context::new(view, tree, action_handler, active_text_input, mtm);
                 let result = Rc::clone(&context);
                 *state = State::Active(context);
                 result
@@ -174,6 +185,7 @@ fn get_or_init_context(
                     view,
                     placeholder_tree,
                     Rc::new(ActionHandlerWrapper::new(PlaceholderActionHandler {})),
+                    active_text_input,
                     mtm,
                 );
                 let result = Rc::clone(&placeholder_context);
@@ -208,26 +220,19 @@ fn try_activate(
 fn try_deactivate(state: &RefCell<State>, deactivation_handler: &DeactivationHandlerCell) {
     let transitioned = {
         let mut state = state.borrow_mut();
-        let (view, action_handler, mtm) = match &*state {
+        let (context, action_handler) = match &*state {
             State::Inactive { .. } => return,
             State::Placeholder {
                 placeholder_context,
                 action_handler,
-            } => (
-                placeholder_context.view.clone(),
-                Rc::clone(action_handler),
-                placeholder_context.mtm,
-            ),
-            State::Active(context) => (
-                context.view.clone(),
-                Rc::clone(&context.action_handler),
-                context.mtm,
-            ),
+            } => (placeholder_context, Rc::clone(action_handler)),
+            State::Active(context) => (context, Rc::clone(&context.action_handler)),
         };
         *state = State::Inactive {
-            view,
+            view: context.view.clone(),
             action_handler,
-            mtm,
+            active_text_input: Rc::clone(&context.active_text_input),
+            mtm: context.mtm,
         };
         true
     };
@@ -318,6 +323,7 @@ impl StatusObserver {
 /// All adapter methods must be called on the main thread.
 pub struct Adapter {
     state: Rc<RefCell<State>>,
+    active_text_input: ActiveTextInputCell,
     activation_handler: Rc<ActivationHandlerCell>,
     #[allow(dead_code)]
     deactivation_handler: Rc<DeactivationHandlerCell>,
@@ -351,9 +357,11 @@ impl Adapter {
         let view = WeakId::from_retained(&view);
         let mtm = MainThreadMarker::new().unwrap();
 
+        let active_text_input = ActiveTextInputCell::default();
         let state = Rc::new(RefCell::new(State::Inactive {
             view,
             action_handler: Rc::new(ActionHandlerWrapper::new(action_handler)),
+            active_text_input: Rc::clone(&active_text_input),
             mtm,
         }));
         let activation_handler: Rc<ActivationHandlerCell> =
@@ -381,6 +389,7 @@ impl Adapter {
 
         Self {
             state,
+            active_text_input,
             activation_handler,
             deactivation_handler,
             status_observer,
@@ -415,6 +424,7 @@ impl Adapter {
                     placeholder_context.view.clone(),
                     tree,
                     Rc::clone(action_handler),
+                    Rc::clone(&placeholder_context.active_text_input),
                     placeholder_context.mtm,
                 );
                 let focus_id = context.tree.borrow().state().focus().map(|node| node.id());
@@ -443,6 +453,110 @@ impl Adapter {
     /// [`QueuedEvents::raise`] on it.
     pub fn view_did_appear(&self) -> Option<QueuedEvents> {
         try_activate(&self.state, &self.activation_handler)
+    }
+
+    /// Tell the adapter that `view`, which has just become the first
+    /// responder, is editing the given text input node, so that assistive
+    /// technologies follow the text while it's edited. Call
+    /// [`Adapter::clear_text_input_view`] once editing stops.
+    ///
+    /// The view should be a subview of the adapter's view, with a non-zero
+    /// size, and its `UITextInput` implementation must use [`TextPosition`]
+    /// and [`TextRange`](crate::TextRange). The adapter only keeps a weak
+    /// reference to it.
+    ///
+    /// While it edits a password, assistive technologies read the view's
+    /// `accessibilityValue`, which must then mask each UTF-16 code unit of
+    /// the text.
+    ///
+    /// [`TextPosition`]: crate::TextPosition
+    ///
+    /// # Safety
+    ///
+    /// `view` must be a valid, unreleased pointer to a `UIView` that
+    /// conforms to `UITextInput`.
+    pub unsafe fn set_text_input_view(&self, view: *mut c_void, node_id: NodeId, tree_id: TreeId) {
+        let view = unsafe { Retained::retain(view as *mut UIView) }.unwrap();
+        *self.active_text_input.borrow_mut() = Some(ActiveTextInput {
+            node_id,
+            tree_id,
+            view: WeakId::from_retained(&view),
+        });
+    }
+
+    /// Tell the adapter that the view passed to
+    /// [`Adapter::set_text_input_view`] stopped editing.
+    pub fn clear_text_input_view(&self) {
+        *self.active_text_input.borrow_mut() = None;
+    }
+
+    /// A tokenizer to return from the `tokenizer` property of `view`, the
+    /// view passed to [`Adapter::set_text_input_view`].
+    ///
+    /// # Safety
+    ///
+    /// `view` must be a valid, unreleased pointer to a `UIView` that
+    /// conforms to `UITextInput`.
+    pub unsafe fn text_tokenizer(&self, view: *mut c_void) -> Retained<TextTokenizer> {
+        let view = unsafe { Retained::retain(view as *mut UIView) }.unwrap();
+        let state = Rc::downgrade(&self.state);
+        let weak_view = WeakId::from_retained(&view);
+        let node = move || {
+            let state = state.upgrade()?;
+            let State::Active(context) = &*state.borrow() else {
+                return None;
+            };
+            let view = weak_view.load()?;
+            let id = {
+                let active = context.active_text_input.borrow();
+                let active = active.as_ref()?;
+                if active.view.load()? != view {
+                    return None;
+                }
+                let tree = context.tree.borrow();
+                let node = tree
+                    .state()
+                    .node_by_tree_local_id(active.node_id, active.tree_id)?;
+                node.id()
+            };
+            Some((Rc::clone(context), id))
+        };
+        TextTokenizer::new(&view, Box::new(node))
+    }
+
+    /// Move the accessibility focus from the view passed to
+    /// [`Adapter::set_text_input_view`] to the text input node it is
+    /// editing. Call this from the view's
+    /// `accessibilityElementDidBecomeFocused` when its
+    /// `accessibilityElementIsFocused` returns `YES`.
+    ///
+    /// If a [`QueuedEvents`] instance is returned, the caller must call
+    /// [`QueuedEvents::raise`] on it.
+    pub fn redirect_accessibility_focus(&self) -> Option<QueuedEvents> {
+        let (node_id, tree_id) = {
+            let active = self.active_text_input.borrow();
+            let active = active.as_ref()?;
+            (active.node_id, active.tree_id)
+        };
+        let context = match &*self.state.borrow() {
+            State::Active(context) => Rc::clone(context),
+            _ => return None,
+        };
+        let id = context
+            .tree
+            .borrow()
+            .state()
+            .node_by_tree_local_id(node_id, tree_id)?
+            .id();
+        // Posting the notification anyway would make VoiceOver start over,
+        // with a sound or a vibration and sometimes no announcement.
+        if *context.platform_focus.borrow() == Some(id) {
+            return None;
+        }
+        Some(QueuedEvents::new(
+            context,
+            vec![screen_changed_event(Some(id))],
+        ))
     }
 
     // UIAccessibilityContainer methods

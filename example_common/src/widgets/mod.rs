@@ -14,7 +14,7 @@ pub use label::Label;
 pub use list_box::{ListBox, ListItem};
 pub use scroll_bar::{ScrollBar, ScrollPosition};
 pub use spinner::Spinner;
-pub use text_input::{ImeEdit, InputType, TextInput, TextInputInfo, TextInputState};
+pub use text_input::{ImeEdit, InputType, TextInput, TextInputInfo, TextInputState, TextLayout};
 pub use toggle_button::ToggleButton;
 pub use window::Window;
 
@@ -68,6 +68,11 @@ pub trait Widget<M> {
 
     /// The state of the widget, if it is a text input.
     fn text_input(&self) -> Option<TextInputInfo> {
+        None
+    }
+
+    /// Where the characters of the widget are, if it is a text input.
+    fn text_layout(&self) -> Option<TextLayout> {
         None
     }
 
