@@ -52,6 +52,7 @@ objc2-ui-kit = { version = "0.2.0", features = [
 example_common = { path = "../../example_common" }
 libtest-mimic = "0.8.2"
 objc2-foundation = { version = "0.2.0", features = [
+    "NSEnumerator",
     "NSObjCRuntime",
     "NSRange",
     "NSRunLoop",

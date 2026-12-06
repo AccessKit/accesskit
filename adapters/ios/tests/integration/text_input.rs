@@ -6,16 +6,15 @@
 use std::{cell::RefCell, ffi::c_void, ops::Range, rc::Rc};
 
 use accesskit::{
-    Action, ActionData, ActionHandler, ActionRequest, ActivationHandler, Node, NodeId, Rect, Role,
-    TextDirection, TextSelection, TreeId, TreeInfo, TreeUpdate,
+    Action, ActionData, ActionRequest, Node, NodeId, Rect, Role, TextDirection, TextSelection,
+    TreeId, TreeInfo, TreeUpdate,
 };
 use accesskit_ios::{Adapter, TextPosition, TextRange};
 use objc2::rc::Retained;
 use objc2::runtime::{Bool, NSObjectProtocol, ProtocolObject};
 use objc2::{ProtocolType, msg_send, msg_send_id};
 use objc2_foundation::{
-    CGPoint, CGRect, CGSize, MainThreadMarker, NSArray, NSComparisonResult, NSInteger, NSObject,
-    NSString,
+    CGPoint, CGRect, CGSize, NSArray, NSComparisonResult, NSInteger, NSObject, NSString,
 };
 use objc2_ui_kit::{
     UIKeyInput, UITextField, UITextGranularity, UITextInput, UITextInputStringTokenizer,
@@ -27,29 +26,29 @@ use crate::harness::{Test, tests};
 use crate::util::*;
 
 pub const TESTS: &[Test] = tests![
-    the_element_is_replaced_when_the_input_becomes_read_only,
     text_is_indexed_in_utf16_code_units,
     text_in_out_of_bounds_range_is_none,
     text_in_foreign_range_is_none,
-    selection_follows_the_tree,
+    has_text_follows_the_tree,
     positions_offset_within_the_text,
-    nil_positions_and_ranges_are_ignored,
     positions_offset_in_utf16_code_units,
+    nil_positions_and_ranges_are_ignored,
     moving_left_or_right_steps_over_emoji,
     character_ranges_cover_emoji,
-    lines_follow_the_text_runs,
-    the_edited_view_has_the_lines_of_its_node,
-    positions_move_between_lines,
-    has_text_follows_the_tree,
+    selection_follows_the_tree,
+    selecting_a_range_asks_the_application,
     passwords_are_secure_text_entries,
     activating_an_input_that_is_not_edited_clicks_it,
-    the_view_answers_while_editing,
+    lines_follow_the_text_runs,
+    positions_move_between_lines,
     inactive_rects_follow_the_text_runs,
     inactive_positions_follow_points,
+    the_view_answers_while_editing,
+    the_edited_view_has_the_lines_of_its_node,
     focus_is_redirected_to_the_edited_input,
     focus_is_not_redirected_to_the_input_voiceover_is_on,
     the_edited_input_can_be_set_before_activation,
-    selecting_a_range_asks_the_application,
+    the_element_is_replaced_when_the_input_becomes_read_only,
 ];
 
 const INPUT: NodeId = NodeId(0);
@@ -128,22 +127,6 @@ fn laid_out_input(lines: &[&str]) -> TreeUpdate {
     }
 }
 
-struct InitialTree(Option<TreeUpdate>);
-
-impl ActivationHandler for InitialTree {
-    fn request_initial_tree(&mut self) -> Option<TreeUpdate> {
-        self.0.take()
-    }
-}
-
-struct RecordedActions(Rc<RefCell<Vec<ActionRequest>>>);
-
-impl ActionHandler for RecordedActions {
-    fn do_action(&mut self, request: ActionRequest) {
-        self.0.borrow_mut().push(request);
-    }
-}
-
 struct Fixture {
     adapter: Adapter,
     actions: Rc<RefCell<Vec<ActionRequest>>>,
@@ -189,13 +172,8 @@ impl Fixture {
         };
     }
 
-    /// Screen coordinates are then those of the view, scaled.
     fn in_window(&self) -> (Retained<UIWindow>, f64) {
-        let mtm = mtm();
-        let frame = CGRect::new(CGPoint::ZERO, CGSize::new(400.0, 400.0));
-        let window = unsafe { UIWindow::initWithFrame(mtm.alloc(), frame) };
-        unsafe { window.addSubview(&self.view) };
-        (window, self.view.contentScaleFactor())
+        (in_window(&self.view), self.view.contentScaleFactor())
     }
 
     fn text_input(&self) -> Retained<ProtocolObject<dyn UITextInput>> {
@@ -209,10 +187,6 @@ fn is_text_input(element: &NSObject) -> bool {
     element.conformsToProtocol(<dyn UITextInput>::protocol().unwrap())
 }
 
-fn mtm() -> MainThreadMarker {
-    MainThreadMarker::new().unwrap()
-}
-
 fn whole_text(input: &ProtocolObject<dyn UITextInput>) -> String {
     unsafe {
         let range = input
@@ -222,15 +196,28 @@ fn whole_text(input: &ProtocolObject<dyn UITextInput>) -> String {
     }
 }
 
-fn the_element_is_replaced_when_the_input_becomes_read_only() {
-    let fixture = Fixture::new(input(Role::TextInput, "hello", None));
-    let editable = fixture.element();
-    fixture.update(read_only_input("hello"));
-    let read_only = fixture.element();
-    assert!(!is_text_input(&read_only));
-    assert!(!read_only.isEqual(&editable));
-    fixture.update(input(Role::TextInput, "hello", None));
-    assert!(is_text_input(&fixture.element()));
+fn line_at(
+    tokenizer: &ProtocolObject<dyn UITextInputTokenizer>,
+    index: usize,
+    direction: UITextStorageDirection,
+) -> Option<Range<usize>> {
+    unsafe {
+        let position = TextPosition::new(mtm(), index);
+        tokenizer
+            .rangeEnclosingPosition_withGranularity_inDirection(
+                &position,
+                UITextGranularity::Line,
+                direction.0,
+            )
+            .and_then(|range| TextRange::range(&range))
+    }
+}
+
+fn rect(x: f64, y: f64, width: f64, scale: f64) -> CGRect {
+    CGRect::new(
+        CGPoint::new(x / scale, y / scale),
+        CGSize::new(width / scale, LINE_HEIGHT / scale),
+    )
 }
 
 fn text_is_indexed_in_utf16_code_units() {
@@ -259,12 +246,11 @@ fn text_in_foreign_range_is_none() {
     assert!(unsafe { fixture.text_input().textInRange(&range) }.is_none());
 }
 
-fn selection_follows_the_tree() {
-    let fixture = Fixture::new(input(Role::TextInput, "a😀b", Some(1..2)));
-    let range = unsafe { fixture.text_input().selectedTextRange() }.unwrap();
-    assert_eq!(TextRange::range(&range), Some(1..3));
-    fixture.update(input(Role::TextInput, "a😀b", None));
-    assert!(unsafe { fixture.text_input().selectedTextRange() }.is_none());
+fn has_text_follows_the_tree() {
+    let fixture = Fixture::new(input(Role::TextInput, "", None));
+    assert!(!unsafe { fixture.text_input().hasText() });
+    fixture.update(input(Role::TextInput, "a", None));
+    assert!(unsafe { fixture.text_input().hasText() });
 }
 
 fn positions_offset_within_the_text() {
@@ -280,6 +266,22 @@ fn positions_offset_within_the_text() {
             NSComparisonResult::Ascending
         );
     }
+}
+
+fn positions_offset_in_utf16_code_units() {
+    let fixture = Fixture::new(input(Role::TextInput, "a😀b", None));
+    let input = fixture.text_input();
+    let offset = |index, offset| unsafe {
+        let position = TextPosition::new(mtm(), index);
+        input
+            .positionFromPosition_offset(&position, offset)
+            .and_then(|position| TextPosition::index(&position))
+    };
+    assert_eq!(offset(1, 1), Some(2));
+    assert_eq!(offset(3, -1), Some(2));
+    assert_eq!(offset(0, 4), Some(4));
+    assert_eq!(offset(0, 5), None);
+    assert_eq!(offset(4, -5), None);
 }
 
 fn nil_positions_and_ranges_are_ignored() {
@@ -300,22 +302,6 @@ fn nil_positions_and_ranges_are_ignored() {
             msg_send![&*element, offsetFromPosition: no_position, toPosition: &*start];
         assert_eq!(offset, 0);
     }
-}
-
-fn positions_offset_in_utf16_code_units() {
-    let fixture = Fixture::new(input(Role::TextInput, "a😀b", None));
-    let input = fixture.text_input();
-    let offset = |index, offset| unsafe {
-        let position = TextPosition::new(mtm(), index);
-        input
-            .positionFromPosition_offset(&position, offset)
-            .and_then(|position| TextPosition::index(&position))
-    };
-    assert_eq!(offset(1, 1), Some(2));
-    assert_eq!(offset(3, -1), Some(2));
-    assert_eq!(offset(0, 4), Some(4));
-    assert_eq!(offset(0, 5), None);
-    assert_eq!(offset(4, -5), None);
 }
 
 fn moving_left_or_right_steps_over_emoji() {
@@ -345,21 +331,49 @@ fn character_ranges_cover_emoji() {
     assert_eq!(extend(4, UITextLayoutDirection::Right), Some(4..4));
 }
 
-fn line_at(
-    tokenizer: &ProtocolObject<dyn UITextInputTokenizer>,
-    index: usize,
-    direction: UITextStorageDirection,
-) -> Option<Range<usize>> {
-    unsafe {
-        let position = TextPosition::new(mtm(), index);
-        tokenizer
-            .rangeEnclosingPosition_withGranularity_inDirection(
-                &position,
-                UITextGranularity::Line,
-                direction.0,
-            )
-            .and_then(|range| TextRange::range(&range))
-    }
+fn selection_follows_the_tree() {
+    let fixture = Fixture::new(input(Role::TextInput, "a😀b", Some(1..2)));
+    let range = unsafe { fixture.text_input().selectedTextRange() }.unwrap();
+    assert_eq!(TextRange::range(&range), Some(1..3));
+    fixture.update(input(Role::TextInput, "a😀b", None));
+    assert!(unsafe { fixture.text_input().selectedTextRange() }.is_none());
+}
+
+fn selecting_a_range_asks_the_application() {
+    let fixture = Fixture::new(input(Role::TextInput, "a😀b", None));
+    let range = TextRange::new(mtm(), 1..3);
+    unsafe { fixture.text_input().setSelectedTextRange(Some(&range)) };
+    let actions = fixture.actions.borrow();
+    assert_eq!(actions.len(), 1);
+    assert_eq!(actions[0].action, Action::SetTextSelection);
+    let Some(ActionData::SetTextSelection(selection)) = &actions[0].data else {
+        panic!("no selection in {:?}", actions[0]);
+    };
+    let position = |position: accesskit::TextPosition| (position.node, position.character_index);
+    assert_eq!(position(selection.anchor), (RUN, 1));
+    assert_eq!(position(selection.focus), (RUN, 2));
+}
+
+fn passwords_are_secure_text_entries() {
+    let is_secure = |role| {
+        let fixture = Fixture::new(input(role, "secret", None));
+        let element = fixture.element();
+        let traits: &ProtocolObject<dyn UITextInputTraits> =
+            unsafe { &*(&*element as *const NSObject).cast() };
+        unsafe { traits.isSecureTextEntry() }
+    };
+    assert!(!is_secure(Role::TextInput));
+    assert!(is_secure(Role::PasswordInput));
+}
+
+fn activating_an_input_that_is_not_edited_clicks_it() {
+    let fixture = Fixture::new(input(Role::TextInput, "hello", None));
+    let handled: Bool = unsafe { msg_send![&*fixture.element(), accessibilityActivate] };
+    assert!(handled.as_bool());
+    let actions = fixture.actions.borrow();
+    assert_eq!(actions.len(), 1);
+    assert_eq!(actions[0].action, Action::Click);
+    assert_eq!(actions[0].target_node, INPUT);
 }
 
 fn lines_follow_the_text_runs() {
@@ -379,25 +393,6 @@ fn lines_follow_the_text_runs() {
     assert_eq!(line(22, backward), Some(17..22));
     assert_eq!(line(22, forward), None);
     assert_eq!(line(0, backward), None);
-}
-
-fn the_edited_view_has_the_lines_of_its_node() {
-    let fixture = Fixture::new(laid_out_input(&["hello ", "world"]));
-    let _ = fixture.element();
-    let view = unsafe { UITextField::new(mtm()) };
-    let tokenizer = unsafe {
-        fixture
-            .adapter
-            .text_tokenizer(Retained::as_ptr(&view) as *mut c_void)
-    };
-    let tokenizer: &UITextInputStringTokenizer = &tokenizer;
-    let tokenizer = ProtocolObject::from_ref(tokenizer);
-    let forward = UITextStorageDirection::Forward;
-    assert_eq!(line_at(tokenizer, 7, forward), None);
-    fixture.edit(&view);
-    assert_eq!(line_at(tokenizer, 7, forward), Some(6..11));
-    fixture.adapter.clear_text_input_view();
-    assert_eq!(line_at(tokenizer, 7, forward), None);
 }
 
 fn positions_move_between_lines() {
@@ -423,82 +418,6 @@ fn positions_move_between_lines() {
             .and_then(|range| TextRange::range(&range))
     };
     assert_eq!(extended, Some(1..7));
-}
-
-fn has_text_follows_the_tree() {
-    let fixture = Fixture::new(input(Role::TextInput, "", None));
-    assert!(!unsafe { fixture.text_input().hasText() });
-    fixture.update(input(Role::TextInput, "a", None));
-    assert!(unsafe { fixture.text_input().hasText() });
-}
-
-fn passwords_are_secure_text_entries() {
-    let is_secure = |role| {
-        let fixture = Fixture::new(input(role, "secret", None));
-        let element = fixture.element();
-        let traits: &ProtocolObject<dyn UITextInputTraits> =
-            unsafe { &*(&*element as *const NSObject).cast() };
-        unsafe { traits.isSecureTextEntry() }
-    };
-    assert!(!is_secure(Role::TextInput));
-    assert!(is_secure(Role::PasswordInput));
-}
-
-fn activating_an_input_that_is_not_edited_clicks_it() {
-    let fixture = Fixture::new(input(Role::TextInput, "hello", None));
-    let handled: Bool = unsafe { msg_send![&*fixture.element(), accessibilityActivate] };
-    assert!(handled.as_bool());
-    let actions = fixture.actions.borrow();
-    assert_eq!(actions.len(), 1);
-    assert_eq!(actions[0].action, Action::Click);
-    assert_eq!(actions[0].target_node, INPUT);
-}
-
-fn the_view_answers_while_editing() {
-    let fixture = Fixture::new(input(Role::TextInput, "hello", None));
-    let view = unsafe { UITextField::new(mtm()) };
-    unsafe { view.setText(Some(&NSString::from_str("typed"))) };
-    fixture.edit(&view);
-    // `UITextField` doesn't use `TextPosition`, which is fine as long as the
-    // positions given out before editing aren't passed to it.
-    assert_eq!(whole_text(&fixture.text_input()), "typed");
-    fixture.adapter.clear_text_input_view();
-    assert_eq!(whole_text(&fixture.text_input()), "hello");
-}
-
-fn focus_is_redirected_to_the_edited_input() {
-    let fixture = Fixture::new(input(Role::TextInput, "hello", None));
-    let _ = fixture.element();
-    assert!(fixture.adapter.redirect_accessibility_focus().is_none());
-    let view = unsafe { UITextField::new(mtm()) };
-    fixture.edit(&view);
-    assert!(fixture.adapter.redirect_accessibility_focus().is_some());
-    fixture.adapter.clear_text_input_view();
-    assert!(fixture.adapter.redirect_accessibility_focus().is_none());
-}
-
-fn focus_is_not_redirected_to_the_input_voiceover_is_on() {
-    let fixture = Fixture::new(input(Role::TextInput, "hello", None));
-    let view = unsafe { UITextField::new(mtm()) };
-    fixture.edit(&view);
-    let _: () = unsafe { msg_send![&*fixture.element(), accessibilityElementDidBecomeFocused] };
-    assert!(fixture.adapter.redirect_accessibility_focus().is_none());
-}
-
-fn the_edited_input_can_be_set_before_activation() {
-    let fixture = Fixture::new(input(Role::TextInput, "hello", None));
-    let view = unsafe { UITextField::new(mtm()) };
-    fixture.edit(&view);
-    assert!(fixture.adapter.redirect_accessibility_focus().is_none());
-    let _ = fixture.element();
-    assert!(fixture.adapter.redirect_accessibility_focus().is_some());
-}
-
-fn rect(x: f64, y: f64, width: f64, scale: f64) -> CGRect {
-    CGRect::new(
-        CGPoint::new(x / scale, y / scale),
-        CGSize::new(width / scale, LINE_HEIGHT / scale),
-    )
 }
 
 fn inactive_rects_follow_the_text_runs() {
@@ -555,17 +474,72 @@ fn inactive_positions_follow_points() {
     }
 }
 
-fn selecting_a_range_asks_the_application() {
-    let fixture = Fixture::new(input(Role::TextInput, "a😀b", None));
-    let range = TextRange::new(mtm(), 1..3);
-    unsafe { fixture.text_input().setSelectedTextRange(Some(&range)) };
-    let actions = fixture.actions.borrow();
-    assert_eq!(actions.len(), 1);
-    assert_eq!(actions[0].action, Action::SetTextSelection);
-    let Some(ActionData::SetTextSelection(selection)) = &actions[0].data else {
-        panic!("no selection in {:?}", actions[0]);
+fn the_view_answers_while_editing() {
+    let fixture = Fixture::new(input(Role::TextInput, "hello", None));
+    let view = unsafe { UITextField::new(mtm()) };
+    unsafe { view.setText(Some(&NSString::from_str("typed"))) };
+    fixture.edit(&view);
+    // `UITextField` doesn't use `TextPosition`, which is fine as long as the
+    // positions given out before editing aren't passed to it.
+    assert_eq!(whole_text(&fixture.text_input()), "typed");
+    fixture.adapter.clear_text_input_view();
+    assert_eq!(whole_text(&fixture.text_input()), "hello");
+}
+
+fn the_edited_view_has_the_lines_of_its_node() {
+    let fixture = Fixture::new(laid_out_input(&["hello ", "world"]));
+    let _ = fixture.element();
+    let view = unsafe { UITextField::new(mtm()) };
+    let tokenizer = unsafe {
+        fixture
+            .adapter
+            .text_tokenizer(Retained::as_ptr(&view) as *mut c_void)
     };
-    let position = |position: accesskit::TextPosition| (position.node, position.character_index);
-    assert_eq!(position(selection.anchor), (RUN, 1));
-    assert_eq!(position(selection.focus), (RUN, 2));
+    let tokenizer: &UITextInputStringTokenizer = &tokenizer;
+    let tokenizer = ProtocolObject::from_ref(tokenizer);
+    let forward = UITextStorageDirection::Forward;
+    assert_eq!(line_at(tokenizer, 7, forward), None);
+    fixture.edit(&view);
+    assert_eq!(line_at(tokenizer, 7, forward), Some(6..11));
+    fixture.adapter.clear_text_input_view();
+    assert_eq!(line_at(tokenizer, 7, forward), None);
+}
+
+fn focus_is_redirected_to_the_edited_input() {
+    let fixture = Fixture::new(input(Role::TextInput, "hello", None));
+    let _ = fixture.element();
+    assert!(fixture.adapter.redirect_accessibility_focus().is_none());
+    let view = unsafe { UITextField::new(mtm()) };
+    fixture.edit(&view);
+    assert!(fixture.adapter.redirect_accessibility_focus().is_some());
+    fixture.adapter.clear_text_input_view();
+    assert!(fixture.adapter.redirect_accessibility_focus().is_none());
+}
+
+fn focus_is_not_redirected_to_the_input_voiceover_is_on() {
+    let fixture = Fixture::new(input(Role::TextInput, "hello", None));
+    let view = unsafe { UITextField::new(mtm()) };
+    fixture.edit(&view);
+    let _: () = unsafe { msg_send![&*fixture.element(), accessibilityElementDidBecomeFocused] };
+    assert!(fixture.adapter.redirect_accessibility_focus().is_none());
+}
+
+fn the_edited_input_can_be_set_before_activation() {
+    let fixture = Fixture::new(input(Role::TextInput, "hello", None));
+    let view = unsafe { UITextField::new(mtm()) };
+    fixture.edit(&view);
+    assert!(fixture.adapter.redirect_accessibility_focus().is_none());
+    let _ = fixture.element();
+    assert!(fixture.adapter.redirect_accessibility_focus().is_some());
+}
+
+fn the_element_is_replaced_when_the_input_becomes_read_only() {
+    let fixture = Fixture::new(input(Role::TextInput, "hello", None));
+    let editable = fixture.element();
+    fixture.update(read_only_input("hello"));
+    let read_only = fixture.element();
+    assert!(!is_text_input(&read_only));
+    assert!(!read_only.isEqual(&editable));
+    fixture.update(input(Role::TextInput, "hello", None));
+    assert!(is_text_input(&fixture.element()));
 }

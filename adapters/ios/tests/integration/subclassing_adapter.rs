@@ -10,19 +10,26 @@ use std::{
     rc::Rc,
 };
 
+use accesskit::Action;
 use accesskit_ios::SubclassingAdapter;
 use objc2::declare::ClassBuilder;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Bool, Sel};
 use objc2::{class, msg_send, msg_send_id, sel};
-use objc2_foundation::{CGPoint, NSArray, NSObject, NSString};
-use objc2_ui_kit::UIView;
+use objc2_foundation::{CGPoint, CGRect, CGSize, NSArray, NSObject, NSString};
+use objc2_ui_kit::{
+    NSObjectUIAccessibility, NSObjectUIAccessibilityAction, UIView, UIViewController, UIWindow,
+};
 
+use crate::accessibility_tree::AccessibilityTree;
+use crate::fixtures::*;
 use crate::harness::{Test, tests};
 use crate::util::*;
 
 pub const TESTS: &[Test] = tests![
     the_view_is_subclassed,
+    the_subclassed_view_exposes_the_tree,
+    a_window_adapter_subclasses_its_root_view,
     querying_the_view_requests_the_tree,
     dropping_restores_the_view_class,
     dropping_releases_the_handlers,
@@ -113,6 +120,52 @@ fn the_view_is_subclassed() {
     let view = new_view();
     let (_adapter, _) = adapter_for(&view);
     assert_eq!(class_name(&view), "AccessKitSubclassOfUIView");
+}
+
+fn the_subclassed_view_exposes_the_tree() {
+    let view = new_view();
+    let actions = Rc::default();
+    let _adapter = unsafe {
+        SubclassingAdapter::new(
+            Retained::as_ptr(&view) as *mut c_void,
+            InitialTree(Some(settings_tree())),
+            RecordedActions(Rc::clone(&actions)),
+            NoDeactivation,
+        )
+    };
+    let _window = in_window(&view);
+    let view: &NSObject = &view;
+    assert!(!unsafe { view.isAccessibilityElement() });
+    let root = view.single_child();
+    assert_eq!(root.container().as_deref(), Some(view));
+    let save = root.find("Save");
+    let activation_point = unsafe { save.accessibilityActivationPoint() };
+    assert_eq!(view.hit_test(activation_point).as_ref(), Some(&save));
+    assert!(unsafe { save.accessibilityActivate() });
+    assert_eq!(actions.take(), [request(Action::Click, SAVE_ID)]);
+}
+
+fn a_window_adapter_subclasses_its_root_view() {
+    let mtm = mtm();
+    let window = unsafe {
+        UIWindow::initWithFrame(
+            mtm.alloc(),
+            CGRect::new(CGPoint::ZERO, CGSize::new(400.0, 400.0)),
+        )
+    };
+    let root_view_controller = unsafe { UIViewController::init(mtm.alloc()) };
+    window.setRootViewController(Some(&root_view_controller));
+    let _adapter = unsafe {
+        SubclassingAdapter::for_window(
+            Retained::as_ptr(&window) as *mut c_void,
+            InitialTree(Some(settings_tree())),
+            NoActions,
+            NoDeactivation,
+        )
+    };
+    let root_view = root_view_controller.view().unwrap();
+    assert_eq!(class_name(&root_view), "AccessKitSubclassOfUIView");
+    root_view.find("Save");
 }
 
 fn querying_the_view_requests_the_tree() {
