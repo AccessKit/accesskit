@@ -117,8 +117,8 @@ declare_class!(
             self.adapter().accessibility_elements()
         }
 
-        #[method(accessibilityHitTest:)]
-        fn accessibility_hit_test(&self, point: CGPoint) -> *mut NSObject {
+        #[method(accessibilityHitTest:withEvent:)]
+        fn accessibility_hit_test(&self, point: CGPoint, _event: *mut AnyObject) -> *mut NSObject {
             self.adapter().hit_test(point)
         }
     }

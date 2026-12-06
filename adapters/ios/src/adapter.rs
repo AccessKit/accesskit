@@ -313,7 +313,7 @@ impl StatusObserver {
 ///    [`Adapter::is_accessibility_element`].
 /// 3. Override `accessibilityElements` to return the result of
 ///    [`Adapter::accessibility_elements`].
-/// 4. Override `accessibilityHitTest:` to return the result of
+/// 4. Override `accessibilityHitTest:withEvent:` to return the result of
 ///    [`Adapter::hit_test`].
 /// 5. In `viewDidAppear:`, call [`Adapter::view_did_appear`] and raise
 ///    the returned events.
@@ -596,7 +596,7 @@ impl Adapter {
     // UIAccessibilityHitTest methods
 
     /// Returns the accessibility element at the specified point.
-    /// This corresponds to `accessibilityHitTest:`.
+    /// This corresponds to `accessibilityHitTest:withEvent:`.
     pub fn hit_test(&self, point: CGPoint) -> *mut NSObject {
         let context = get_or_init_context(&self.state, &self.activation_handler);
         let view = match context.view.load() {

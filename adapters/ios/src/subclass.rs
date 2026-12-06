@@ -135,16 +135,19 @@ unsafe extern "C" fn accessibility_hit_test(
     this: &UIView,
     _cmd: Sel,
     point: CGPoint,
+    event: *mut AnyObject,
 ) -> *mut AnyObject {
     let Some(associated) = associated_object(this) else {
         let prev_class = prev_class(this);
         if prev_class
-            .instance_method(sel!(accessibilityHitTest:))
+            .instance_method(sel!(accessibilityHitTest:withEvent:))
             .is_none()
         {
             return null_mut();
         }
-        return unsafe { msg_send![super(this, prev_class), accessibilityHitTest: point] };
+        return unsafe {
+            msg_send![super(this, prev_class), accessibilityHitTest: point, withEvent: event]
+        };
     };
     associated.ivars().adapter.hit_test(point) as *mut AnyObject
 }
@@ -192,8 +195,8 @@ fn subclass_of(prev_class: &'static AnyClass) -> &'static AnyClass {
                     accessibility_elements as unsafe extern "C" fn(_, _) -> _,
                 );
                 builder.add_method(
-                    sel!(accessibilityHitTest:),
-                    accessibility_hit_test as unsafe extern "C" fn(_, _, _) -> _,
+                    sel!(accessibilityHitTest:withEvent:),
+                    accessibility_hit_test as unsafe extern "C" fn(_, _, _, _) -> _,
                 );
                 builder.add_method(
                     sel!(didMoveToWindow),
