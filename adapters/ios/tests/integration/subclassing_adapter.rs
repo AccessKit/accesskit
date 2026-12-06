@@ -56,12 +56,14 @@ fn adapter_for(view: &UIView) -> (SubclassingAdapter, Rc<HandlerEvents>) {
 fn query_accessibility(view: &UIView) {
     let _: Bool = unsafe { msg_send![view, isAccessibilityElement] };
     let _: *mut NSArray<NSObject> = unsafe { msg_send![view, accessibilityElements] };
-    // UIKit doesn't implement this method on plain views.
+    // UIKit only implements this method from iOS 18.
     let responds: Bool =
-        unsafe { msg_send![view, respondsToSelector: sel!(accessibilityHitTest:)] };
+        unsafe { msg_send![view, respondsToSelector: sel!(accessibilityHitTest:withEvent:)] };
     if responds.as_bool() {
-        let _: *mut AnyObject =
-            unsafe { msg_send![view, accessibilityHitTest: CGPoint::new(0., 0.)] };
+        let no_event: *mut AnyObject = std::ptr::null_mut();
+        let _: *mut AnyObject = unsafe {
+            msg_send![view, accessibilityHitTest: CGPoint::new(0., 0.), withEvent: no_event]
+        };
     }
     let superclass: &AnyClass = unsafe { msg_send![view, superclass] };
     assert_eq!(superclass.name(), "UIResponder");

@@ -6,6 +6,8 @@
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{ClassType, msg_send_id};
+use std::ptr::null_mut;
+
 use objc2_foundation::{CGPoint, NSObject, NSObjectProtocol};
 use objc2_ui_kit::{
     NSObjectUIAccessibility, NSObjectUIAccessibilityContainer, UIAccessibilityElement,
@@ -18,8 +20,7 @@ pub trait AccessibilityTree {
     fn single_child(&self) -> Retained<NSObject>;
     fn find(&self, label: &str) -> Retained<NSObject>;
     fn container(&self) -> Option<Retained<NSObject>>;
-    /// Calls the `accessibilityHitTest:` override that the adapter documents,
-    /// which has no public UIKit declaration on iOS.
+    // TODO: Use `NSObjectUIAccessibilityHitTest` once we update to objc2 0.6
     fn hit_test(&self, point: CGPoint) -> Option<Retained<NSObject>>;
 }
 
@@ -48,7 +49,8 @@ impl AccessibilityTree for NSObject {
     }
 
     fn hit_test(&self, point: CGPoint) -> Option<Retained<NSObject>> {
-        unsafe { msg_send_id![self, accessibilityHitTest: point] }
+        let no_event: *mut AnyObject = null_mut();
+        unsafe { msg_send_id![self, accessibilityHitTest: point, withEvent: no_event] }
     }
 }
 
