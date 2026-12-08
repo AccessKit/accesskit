@@ -634,6 +634,13 @@ impl Accessible {
         }
     }
 
+    pub fn value_text(&self) -> Result<String> {
+        match self {
+            Self::Node(node) => node.value_text(),
+            Self::Root(_) => Err(Error::UnsupportedInterface),
+        }
+    }
+
     pub fn set_current_value(&self, value: f64) -> Result<()> {
         match self {
             Self::Node(node) => node.set_current_value(value),
