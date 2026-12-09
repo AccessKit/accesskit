@@ -692,7 +692,9 @@ impl Adapter {
                             };
                             (start, start.forward_to_word_end())
                         } else {
-                            let end = if current.is_line_end() || current.is_word_start() {
+                            let end = if current.is_line_end()
+                                || current.biased_to_start().is_word_start()
+                            {
                                 current
                             } else {
                                 let end = current.backward_to_word_start().biased_to_end();
