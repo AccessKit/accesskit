@@ -590,6 +590,13 @@ impl NodeWrapper<'_> {
         self.0.numeric_value()
     }
 
+    fn value_text(&self) -> Option<String> {
+        if self.0.label_comes_from_value() {
+            return None;
+        }
+        self.0.value()
+    }
+
     pub(crate) fn notify_changes(
         &self,
         window_bounds: &WindowBounds,
@@ -661,7 +668,7 @@ impl NodeWrapper<'_> {
             );
         }
         if let Some(value) = self.current_value() {
-            if Some(value) != old.current_value() {
+            if Some(value) != old.current_value() || self.value_text() != old.value_text() {
                 adapter.emit_object_event(
                     self.id(),
                     ObjectEvent::PropertyChanged(Property::Value(value)),
@@ -1773,6 +1780,13 @@ impl PlatformNode {
         self.resolve(|node| {
             let wrapper = NodeWrapper(&node);
             Ok(wrapper.current_value().unwrap_or(0.0))
+        })
+    }
+
+    pub fn value_text(&self) -> Result<String> {
+        self.resolve(|node| {
+            let wrapper = NodeWrapper(&node);
+            Ok(wrapper.value_text().unwrap_or_default())
         })
     }
 

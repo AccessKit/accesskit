@@ -46,4 +46,9 @@ impl ValueInterface {
     fn set_current_value(&mut self, value: f64) -> fdo::Result<()> {
         self.node.set_current_value(value).map_err(self.map_error())
     }
+
+    #[zbus(property)]
+    fn text(&self) -> fdo::Result<String> {
+        self.node.value_text().map_err(self.map_error())
+    }
 }
