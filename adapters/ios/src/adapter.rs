@@ -21,8 +21,8 @@ use objc2::{
     sel,
 };
 use objc2_foundation::{
-    CGPoint, MainThreadMarker, NSArray, NSNotification, NSNotificationCenter, NSNotificationName,
-    NSObject,
+    CGPoint, MainThreadMarker, NSArray, NSAttributedString, NSNotification, NSNotificationCenter,
+    NSNotificationName, NSObject,
 };
 use objc2_ui_kit::{
     UIAccessibilityBoldTextStatusDidChangeNotification,
@@ -42,6 +42,7 @@ use std::rc::{Rc, Weak};
 use std::{ffi::c_void, ptr::null_mut};
 
 use crate::{
+    attributed_text::attributed_value,
     context::{
         ActionHandlerNoMut, ActionHandlerWrapper, ActiveTextInput, ActiveTextInputCell, Context,
     },
@@ -488,6 +489,24 @@ impl Adapter {
     /// [`Adapter::set_text_input_view`] stopped editing.
     pub fn clear_text_input_view(&self) {
         *self.active_text_input.borrow_mut() = None;
+    }
+
+    /// The text to return from the `accessibilityAttributedValue` property of
+    /// the view passed to [`Adapter::set_text_input_view`], so that assistive
+    /// technologies report attributes such as bold. Return `nil` instead if
+    /// the view's text is newer than the last tree update.
+    pub fn edited_attributed_text(&self) -> Option<Retained<NSAttributedString>> {
+        let state = self.state.borrow();
+        let State::Active(context) = &*state else {
+            return None;
+        };
+        let active = context.active_text_input.borrow();
+        let active = active.as_ref()?;
+        let tree = context.tree.borrow();
+        let node = tree
+            .state()
+            .node_by_tree_local_id(active.node_id, active.tree_id)?;
+        attributed_value(&node)
     }
 
     /// A tokenizer to return from the `tokenizer` property of `view`, the

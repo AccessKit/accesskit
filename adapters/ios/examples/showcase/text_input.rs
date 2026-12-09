@@ -14,8 +14,8 @@ use objc2::{
     sel,
 };
 use objc2_foundation::{
-    CGPoint, CGRect, CGSize, MainThreadMarker, NSArray, NSAttributedStringKey, NSComparisonResult,
-    NSDictionary, NSInteger, NSRange, NSString,
+    CGPoint, CGRect, CGSize, MainThreadMarker, NSArray, NSAttributedString, NSAttributedStringKey,
+    NSComparisonResult, NSDictionary, NSInteger, NSRange, NSString,
 };
 use objc2_ui_kit::{
     NSWritingDirection, UIKeyInput, UIKeyboardType, UIResponder, UIReturnKeyType,
@@ -98,6 +98,11 @@ declare_class!(
             } else {
                 unsafe { msg_send_id![super(self), accessibilityValue] }
             }
+        }
+
+        #[method_id(accessibilityAttributedValue)]
+        fn accessibility_attributed_value(&self) -> Option<Retained<NSAttributedString>> {
+            self.attributed_text()
         }
 
         #[method(accessibilityElementsHidden)]
@@ -582,6 +587,14 @@ impl TextInputView {
 
     fn input_type(&self) -> Option<InputType> {
         self.input().map(|input| input.input_type)
+    }
+
+    fn attributed_text(&self) -> Option<Retained<NSAttributedString>> {
+        let input = self.input()?;
+        let content_view = self.ivars().content_view.load()?;
+        let adapter = content_view.ivars().adapter.borrow();
+        let text = adapter.as_ref()?.edited_attributed_text()?;
+        (text.string().to_string() == input.text).then_some(text)
     }
 
     fn utf16_len(&self) -> usize {

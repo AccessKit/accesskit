@@ -12,7 +12,11 @@ use accesskit::{Action, Live, Role, Toggled};
 use accesskit_consumer::NodeRef;
 use jni::{Env, errors::Result, jni_sig, jni_str, objects::JObject, sys::jint};
 
-use crate::{filters::filter, util::*};
+use crate::{
+    filters::filter,
+    spans::{SpanRange, compute_spans, new_char_sequence},
+    util::*,
+};
 
 pub(crate) fn add_action(env: &mut Env, node_info: &JObject, action: jint) -> Result<()> {
     // Note: We're using the deprecated addAction signature.
@@ -112,6 +116,18 @@ impl NodeWrapper<'_> {
         self.0
             .supports_text_ranges()
             .then(|| self.0.document_range().text())
+    }
+
+    pub(crate) fn text_spans(&self, text: &str) -> Vec<SpanRange> {
+        if !self.0.supports_text_ranges() {
+            return Vec::new();
+        }
+        let (spans, length) = compute_spans(&self.0.document_range());
+        // The text may come from the node's value rather than its text runs.
+        if length != text.encode_utf16().count() {
+            return Vec::new();
+        }
+        spans
     }
 
     pub(crate) fn text_selection(&self) -> Option<(usize, usize)> {
@@ -336,7 +352,8 @@ impl NodeWrapper<'_> {
         }
 
         if let Some(text) = self.text() {
-            let text = env.new_string(text)?;
+            let spans = self.text_spans(&text);
+            let text = new_char_sequence(env, &text, &spans)?;
             env.call_method(
                 node_info,
                 jni_str!("setText"),

@@ -16,7 +16,7 @@ use objc2::{
     rc::{Allocated, Retained},
     runtime::{AnyObject, Bool},
 };
-use objc2_foundation::{CGRect, NSArray, NSObject, NSObjectProtocol, NSString};
+use objc2_foundation::{CGRect, NSArray, NSAttributedString, NSObject, NSObjectProtocol, NSString};
 use objc2_ui_kit::{
     UIAccessibilityContainerType, UIAccessibilityElement, UIAccessibilityScrollDirection,
     UIAccessibilityTraitAdjustable, UIAccessibilityTraitAllowsDirectInteraction,
@@ -31,6 +31,7 @@ use std::{
 };
 
 use crate::{
+    attributed_text::attributed_value,
     context::Context,
     filters::{filter, filter_for_is_accessibility_element},
     util::{UIAccessibilityExpandedStatus, to_cg_rect, to_screen_rect, toggle_button_trait},
@@ -300,6 +301,11 @@ declare_class!(
                     .map(|v| NSString::from_str(&String::from(v)))
             })
             .flatten()
+        }
+
+        #[method_id(accessibilityAttributedValue)]
+        fn attributed_value(&self) -> Option<Retained<NSAttributedString>> {
+            self.resolve(attributed_value).flatten()
         }
 
         #[method(accessibilityTraits)]
