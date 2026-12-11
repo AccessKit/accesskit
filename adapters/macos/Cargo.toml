@@ -18,7 +18,7 @@ default-target = "x86_64-apple-darwin"
 accesskit = { version = "0.25.2", path = "../../accesskit" }
 accesskit_consumer = { version = "0.39.3", path = "../../accesskit_consumer" }
 hashbrown.workspace = true
-objc2 = "0.6.5"
+objc2 = "0.6.4"
 objc2-core-graphics = { version = "0.3.2" }
 objc2-foundation = { version = "0.3.2", features = [
     "NSArray",
