@@ -10,8 +10,8 @@
 use std::collections::HashMap;
 
 use crate::{
-    Adapter, CacheEvent, Event as EventEnum, NodeIdOrRoot, ObjectEvent, PlatformNode, PlatformRoot,
-    Property, WindowEvent,
+    Adapter, CacheEvent, DocumentEvent, Event as EventEnum, NodeIdOrRoot, ObjectEvent,
+    PlatformNode, PlatformRoot, Property, WindowEvent,
 };
 
 pub use crate::{
@@ -238,6 +238,41 @@ impl Accessible {
         }
     }
 
+    pub fn supports_document(&self) -> Result<bool> {
+        match self {
+            Self::Node(node) => node.supports_document(),
+            Self::Root(_) => Ok(false),
+        }
+    }
+
+    pub fn document_attributes(&self) -> Result<HashMap<&'static str, String>> {
+        match self {
+            Self::Node(node) => node.document_attributes(),
+            Self::Root(_) => Err(Error::UnsupportedInterface),
+        }
+    }
+
+    pub fn document_attribute_value(&self, name: &str) -> Result<String> {
+        match self {
+            Self::Node(node) => node.document_attribute_value(name),
+            Self::Root(_) => Err(Error::UnsupportedInterface),
+        }
+    }
+
+    pub fn supports_editable_text(&self) -> Result<bool> {
+        match self {
+            Self::Node(node) => node.supports_editable_text(),
+            Self::Root(_) => Ok(false),
+        }
+    }
+
+    pub fn set_text_contents(&self, value: &str) -> Result<bool> {
+        match self {
+            Self::Node(node) => node.set_text_contents(value),
+            Self::Root(_) => Err(Error::UnsupportedInterface),
+        }
+    }
+
     pub fn supports_hyperlink(&self) -> Result<bool> {
         match self {
             Self::Node(node) => node.supports_hyperlink(),
@@ -285,6 +320,41 @@ impl Accessible {
     pub fn hyperlink_is_valid(&self) -> Result<bool> {
         match self {
             Self::Node(node) => node.hyperlink_is_valid(),
+            Self::Root(_) => Err(Error::UnsupportedInterface),
+        }
+    }
+
+    pub fn supports_image(&self) -> Result<bool> {
+        match self {
+            Self::Node(node) => node.supports_image(),
+            Self::Root(_) => Ok(false),
+        }
+    }
+
+    pub fn image_description(&self) -> Result<String> {
+        match self {
+            Self::Node(node) => node.image_description(),
+            Self::Root(_) => Err(Error::UnsupportedInterface),
+        }
+    }
+
+    pub fn image_extents(&self, coord_type: CoordType) -> Result<Rect> {
+        match self {
+            Self::Node(node) => node.image_extents(coord_type),
+            Self::Root(_) => Err(Error::UnsupportedInterface),
+        }
+    }
+
+    pub fn image_position(&self, coord_type: CoordType) -> Result<(i32, i32)> {
+        match self {
+            Self::Node(node) => node.image_position(coord_type),
+            Self::Root(_) => Err(Error::UnsupportedInterface),
+        }
+    }
+
+    pub fn image_size(&self) -> Result<(i32, i32)> {
+        match self {
+            Self::Node(node) => node.image_size(),
             Self::Root(_) => Err(Error::UnsupportedInterface),
         }
     }
@@ -564,6 +634,13 @@ impl Accessible {
         }
     }
 
+    pub fn value_text(&self) -> Result<String> {
+        match self {
+            Self::Node(node) => node.value_text(),
+            Self::Root(_) => Err(Error::UnsupportedInterface),
+        }
+    }
+
     pub fn set_current_value(&self, value: f64) -> Result<()> {
         match self {
             Self::Node(node) => node.set_current_value(value),
@@ -761,6 +838,18 @@ impl Event {
                     detail1: 0,
                     detail2: 0,
                     data: Some(EventData::String(name)),
+                }
+            }
+            EventEnum::Document { target, event } => {
+                let kind = match event {
+                    DocumentEvent::LoadComplete => "document:load-complete",
+                };
+                Self {
+                    kind: kind.into(),
+                    source: Accessible::Node(adapter.platform_node(target)),
+                    detail1: 0,
+                    detail2: 0,
+                    data: None,
                 }
             }
             EventEnum::Cache(cache_event) => {

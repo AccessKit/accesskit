@@ -11,21 +11,24 @@
 use accesskit::{Action, ActionRequest, Live, Rect, Role, Toggled};
 use accesskit_consumer::{FilterResult, FullNodeId, NodeRef, Tree};
 use objc2::{
-    DeclaredClass, define_class, msg_send,
-    rc::Retained,
+    ClassType, DeclaredClass, declare_class, msg_send_id,
+    mutability::MainThreadOnly,
+    rc::{Allocated, Retained},
     runtime::{AnyObject, Bool},
 };
 use objc2_foundation::{NSArray, NSObject, NSRect, NSString};
 use objc2_ui_kit::{
-    UIAccessibilityContainerType, UIAccessibilityElement, UIAccessibilityExpandedStatus,
-    UIAccessibilityScrollDirection, UIAccessibilityTraitAdjustable,
-    UIAccessibilityTraitAllowsDirectInteraction, UIAccessibilityTraitButton,
-    UIAccessibilityTraitHeader, UIAccessibilityTraitImage, UIAccessibilityTraitLink,
-    UIAccessibilityTraitNone, UIAccessibilityTraitNotEnabled, UIAccessibilityTraitSearchField,
-    UIAccessibilityTraitSelected, UIAccessibilityTraitStaticText,
-    UIAccessibilityTraitUpdatesFrequently, UIAccessibilityTraits,
+    UIAccessibilityContainerType, UIAccessibilityElement, UIAccessibilityScrollDirection,
+    UIAccessibilityTraitAdjustable, UIAccessibilityTraitAllowsDirectInteraction,
+    UIAccessibilityTraitButton, UIAccessibilityTraitHeader, UIAccessibilityTraitImage,
+    UIAccessibilityTraitLink, UIAccessibilityTraitNone, UIAccessibilityTraitNotEnabled,
+    UIAccessibilityTraitSearchField, UIAccessibilityTraitSelected, UIAccessibilityTraitStaticText,
+    UIAccessibilityTraitUpdatesFrequently, UIAccessibilityTraits, UIResponder,
 };
-use std::rc::{Rc, Weak};
+use std::{
+    ffi::c_void,
+    rc::{Rc, Weak},
+};
 
 use crate::{
     context::Context,
@@ -58,11 +61,29 @@ enum FrameSource {
     Zero,
 }
 
+// Focus comes first so the other actions can be checked on their own.
+const NON_SCROLL_ACTIONS: [Action; 10] = [
+    Action::Focus,
+    Action::Click,
+    Action::Increment,
+    Action::Decrement,
+    Action::Expand,
+    Action::Collapse,
+    Action::CustomAction,
+    Action::ReplaceSelectedText,
+    Action::SetTextSelection,
+    Action::SetValue,
+];
+
 pub(crate) struct NodeWrapper<'a>(pub(crate) &'a NodeRef<'a>);
 
 impl NodeWrapper<'_> {
-    fn label(&self) -> Option<String> {
-        self.0.label()
+    pub(crate) fn label(&self) -> Option<String> {
+        if self.0.label_comes_from_value() {
+            self.0.value()
+        } else {
+            self.0.label()
+        }
     }
 
     fn hint(&self) -> Option<String> {
@@ -72,6 +93,9 @@ impl NodeWrapper<'_> {
     fn value(&self) -> Option<Value> {
         if let Some(toggled) = self.0.toggled() {
             return Some(Value::Bool(toggled != Toggled::False));
+        }
+        if self.0.label_comes_from_value() {
+            return None;
         }
         if let Some(value) = self.0.value() {
             return Some(Value::String(value));
@@ -92,17 +116,25 @@ impl NodeWrapper<'_> {
         }
     }
 
+    fn supports_any_action(&self, actions: &[Action]) -> bool {
+        let data = self.0.data();
+        if actions.iter().any(|&action| data.supports_action(action)) {
+            return true;
+        }
+        self.0.filtered_parent(&filter).is_some_and(|parent| {
+            let parent = parent.data();
+            actions
+                .iter()
+                .any(|&action| parent.child_supports_action(action))
+        })
+    }
+
     pub(crate) fn has_non_scroll_action(&self) -> bool {
-        self.0.supports_action(Action::Click, &filter)
-            || self.0.supports_action(Action::Focus, &filter)
-            || self.0.supports_action(Action::Increment, &filter)
-            || self.0.supports_action(Action::Decrement, &filter)
-            || self.0.supports_action(Action::Expand, &filter)
-            || self.0.supports_action(Action::Collapse, &filter)
-            || self.0.supports_action(Action::CustomAction, &filter)
-            || self.0.supports_action(Action::ReplaceSelectedText, &filter)
-            || self.0.supports_action(Action::SetTextSelection, &filter)
-            || self.0.supports_action(Action::SetValue, &filter)
+        self.supports_any_action(&NON_SCROLL_ACTIONS)
+    }
+
+    pub(crate) fn has_non_scroll_non_focus_action(&self) -> bool {
+        self.supports_any_action(&NON_SCROLL_ACTIONS[1..])
     }
 
     pub(crate) fn can_be_focused(&self) -> bool {
@@ -179,6 +211,10 @@ impl NodeWrapper<'_> {
             _ => UIAccessibilityContainerType::None,
         }
     }
+
+    fn identifier(&self) -> Option<&str> {
+        self.0.html_id().or_else(|| self.0.author_id())
+    }
 }
 
 #[derive(Debug)]
@@ -195,8 +231,21 @@ define_class!(
     pub(crate) struct PlatformNode;
 
     #[allow(non_snake_case)]
-    impl PlatformNode {
-        #[unsafe(method_id(accessibilityContainer))]
+    unsafe impl PlatformNode {
+        // Objective-C can't carry the ivars by value, so they come boxed.
+        #[method_id(initWithAccessKitIvars:container:)]
+        fn init_with_ivars(
+            this: Allocated<Self>,
+            ivars: *mut c_void,
+            container: &AnyObject,
+        ) -> Option<Retained<Self>> {
+            // SAFETY: `init_args` boxed the ivars and gave up ownership of them.
+            let ivars = unsafe { Box::from_raw(ivars.cast::<PlatformNodeIvars>()) };
+            let this = this.set_ivars(*ivars);
+            unsafe { msg_send_id![super(this), initWithAccessibilityContainer: container] }
+        }
+
+        #[method_id(accessibilityContainer)]
         fn container(&self) -> Option<Retained<AnyObject>> {
             self.resolve_container()
         }
@@ -399,24 +448,28 @@ define_class!(
 
         #[unsafe(method(accessibilityElementDidBecomeFocused))]
         fn element_did_become_focused(&self) {
-            self.resolve_with_context(|node, tree, context| {
-                let node_id = node.id();
-                *context.platform_focus.borrow_mut() = Some(node_id);
-                if let Some((target_node, target_tree)) = tree.state().locate_node(node_id) {
-                    context.do_action(ActionRequest {
-                        action: Action::Focus,
-                        target_tree,
-                        target_node,
-                        data: None,
-                    });
+            self.resolve_with_context(|node, _, context| {
+                *context.platform_focus.borrow_mut() = Some(node.id());
+            });
+        }
+
+        #[method(accessibilityElementDidLoseFocus)]
+        fn element_did_lose_focus(&self) {
+            self.resolve_with_context(|node, _, context| {
+                let mut platform_focus = context.platform_focus.borrow_mut();
+                if *platform_focus == Some(node.id()) {
+                    *platform_focus = None;
                 }
             });
         }
 
         #[unsafe(method_id(accessibilityIdentifier))]
         fn identifier(&self) -> Option<Retained<NSString>> {
-            self.resolve(|node| node.author_id().map(NSString::from_str))
-                .flatten()
+            self.resolve(|node| {
+                let wrapper = NodeWrapper(node);
+                wrapper.identifier().map(NSString::from_str)
+            })
+            .flatten()
         }
     }
 );
@@ -428,11 +481,27 @@ impl PlatformNode {
         Retained::into_super(responder)
     }
 
+    pub(crate) fn as_ns_object(&self) -> &NSObject {
+        let element: &UIAccessibilityElement = self;
+        let responder: &UIResponder = element;
+        responder
+    }
+
     pub(crate) fn into_any_object(this: Retained<Self>) -> Retained<AnyObject> {
         Retained::into_super(Self::into_ns_object(this))
     }
 
     pub(crate) fn new(context: &Rc<Context>, node_id: FullNodeId) -> Option<Retained<Self>> {
+        let (ivars, container) = Self::init_args(context, node_id)?;
+        let this = context.mtm.alloc::<Self>();
+        Some(unsafe { msg_send_id![this, initWithAccessKitIvars: ivars, container: &*container] })
+    }
+
+    /// The ivars are leaked unless passed to `initWithAccessKitIvars:container:`.
+    pub(crate) fn init_args(
+        context: &Rc<Context>,
+        node_id: FullNodeId,
+    ) -> Option<(*mut c_void, Retained<AnyObject>)> {
         // UIAccessibilityElement's designated initializer is
         // `initWithAccessibilityContainer:`; plain `init` raises
         // NSInvalidArgumentException at runtime. Following Flutter's iOS
@@ -441,14 +510,14 @@ impl PlatformNode {
         // actual parent dynamically via the `accessibilityContainer` override.
         let view = context.view.load()?;
         let container = Retained::into_super(Retained::into_super(Retained::into_super(view)));
-        let this = context.mtm.alloc::<Self>().set_ivars(PlatformNodeIvars {
+        let ivars = Box::new(PlatformNodeIvars {
             context: Rc::downgrade(context),
             node_id,
         });
-        Some(unsafe { msg_send![super(this), initWithAccessibilityContainer: &*container] })
+        Some((Box::into_raw(ivars).cast(), container))
     }
 
-    fn resolve<F, T>(&self, f: F) -> Option<T>
+    pub(crate) fn resolve<F, T>(&self, f: F) -> Option<T>
     where
         F: FnOnce(&NodeRef) -> T,
     {
@@ -459,7 +528,7 @@ impl PlatformNode {
         Some(f(&node))
     }
 
-    fn resolve_with_context<F, T>(&self, f: F) -> Option<T>
+    pub(crate) fn resolve_with_context<F, T>(&self, f: F) -> Option<T>
     where
         F: FnOnce(&NodeRef, &Tree, &Rc<Context>) -> T,
     {
@@ -545,13 +614,24 @@ mod tests {
         NodeWrapper(&node).can_be_focused()
     }
 
+    fn wrapper_identifier(node: &Node) -> Option<String> {
+        with_single(node, |n| NodeWrapper(n).identifier().map(String::from))
+    }
+
     // ---- label ----
 
     #[test]
-    fn label_present() {
+    fn label_when_it_comes_from_label() {
         let mut node = Node::new(Role::Button);
         node.set_label("OK");
         assert_eq!(wrapper_label(&node), Some("OK".into()));
+    }
+
+    #[test]
+    fn label_when_it_comes_from_value() {
+        let mut node = Node::new(Role::Label);
+        node.set_value("Hello");
+        assert_eq!(wrapper_label(&node), Some("Hello".into()));
     }
 
     #[test]
@@ -600,9 +680,16 @@ mod tests {
 
     #[test]
     fn value_text_string() {
-        let mut node = Node::new(Role::Label);
+        let mut node = Node::new(Role::TextInput);
         node.set_value("hello");
         assert_eq!(wrapper_value(&node), Some(Value::String("hello".into())));
+    }
+
+    #[test]
+    fn value_is_none_when_value_is_for_label() {
+        let mut node = Node::new(Role::Label);
+        node.set_value("hello");
+        assert!(wrapper_value(&node).is_none());
     }
 
     #[test]
@@ -623,7 +710,7 @@ mod tests {
 
     #[test]
     fn value_string_over_numeric() {
-        let mut node = Node::new(Role::Label);
+        let mut node = Node::new(Role::ProgressIndicator);
         node.set_value("text");
         node.set_numeric_value(1.0);
         assert_eq!(wrapper_value(&node), Some(Value::String("text".into())));
@@ -1000,5 +1087,35 @@ mod tests {
             node_frame_source(vec![(ROOT_ID, node)], ROOT_ID),
             FrameSource::Rect(_),
         ));
+    }
+
+    // ---- identifier ----
+
+    #[test]
+    fn identifier_from_html_id() {
+        let mut node = Node::new(Role::Button);
+        node.set_html_id("html-btn1");
+        assert_eq!(wrapper_identifier(&node), Some("html-btn1".into()));
+    }
+
+    #[test]
+    fn identifier_from_author_id() {
+        let mut node = Node::new(Role::Button);
+        node.set_author_id("native-btn1");
+        assert_eq!(wrapper_identifier(&node), Some("native-btn1".into()));
+    }
+
+    #[test]
+    fn html_id_takes_precedence_over_author_id_for_identifier() {
+        let mut node = Node::new(Role::Button);
+        node.set_author_id("native-btn1");
+        node.set_html_id("html-btn1");
+        assert_eq!(wrapper_identifier(&node), Some("html-btn1".into()));
+    }
+
+    #[test]
+    fn identifier_absent() {
+        let node = Node::new(Role::Button);
+        assert!(wrapper_identifier(&node).is_none());
     }
 }

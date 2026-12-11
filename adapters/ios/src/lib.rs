@@ -12,7 +12,7 @@
 //!   when the accessibility tree is initialized and updated, but requires you
 //!   to manually forward UIKit accessibility methods
 //!   (`isAccessibilityElement`, `accessibilityElements`,
-//!   `accessibilityHitTest:`) from your `UIView` subclass to the adapter.
+//!   `accessibilityHitTest:withEvent:`) from your `UIView` subclass to the adapter.
 //!   Use this when you own the `UIView` subclass and can override these
 //!   methods directly.
 //!
@@ -27,6 +27,9 @@
 mod context;
 mod filters;
 mod node;
+mod text;
+pub use text::{TextPosition, TextRange, TextSelectionRect, TextTokenizer};
+mod text_input;
 mod util;
 
 mod adapter;

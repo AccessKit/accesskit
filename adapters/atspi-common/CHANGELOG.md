@@ -24,6 +24,72 @@
     * accesskit bumped from 0.17.0 to 0.17.1
     * accesskit_consumer bumped from 0.25.0 to 0.26.0
 
+## [0.21.2](https://github.com/AccessKit/accesskit/compare/accesskit_atspi_common-v0.21.1...accesskit_atspi_common-v0.21.2) (2026-12-06)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * accesskit_consumer bumped from 0.39.2 to 0.39.3
+
+## [0.21.1](https://github.com/AccessKit/accesskit/compare/accesskit_atspi_common-v0.21.0...accesskit_atspi_common-v0.21.1) (2026-10-25)
+
+
+### Bug Fixes
+
+* Keep Unix adapter lists sorted by ID ([#821](https://github.com/AccessKit/accesskit/issues/821)) ([fb7efa8](https://github.com/AccessKit/accesskit/commit/fb7efa8cdbe6ebb48106f30c1c66163ebc781b49))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * accesskit bumped from 0.25.1 to 0.25.2
+    * accesskit_consumer bumped from 0.39.1 to 0.39.2
+
+## [0.21.0](https://github.com/AccessKit/accesskit/compare/accesskit_atspi_common-v0.20.0...accesskit_atspi_common-v0.21.0) (2026-09-25)
+
+
+### Features
+
+* Support the Image interface on Unix ([#791](https://github.com/AccessKit/accesskit/issues/791)) ([93a6984](https://github.com/AccessKit/accesskit/commit/93a6984b8c3578dce1e319767b82c7652612d521))
+
+
+### Bug Fixes
+
+* Expose non-disabled nodes as enabled and sensitive on Unix ([#788](https://github.com/AccessKit/accesskit/issues/788)) ([6ee0558](https://github.com/AccessKit/accesskit/commit/6ee0558b6315b3ef1594db24ce45a030ecac7cb5))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * accesskit bumped from 0.25.0 to 0.25.1
+    * accesskit_consumer bumped from 0.39.0 to 0.39.1
+
+## [0.20.0](https://github.com/AccessKit/accesskit/compare/accesskit_atspi_common-v0.19.1...accesskit_atspi_common-v0.20.0) (2026-08-29)
+
+
+### Features
+
+* Add html_id node property ([#776](https://github.com/AccessKit/accesskit/issues/776)) ([5332ac0](https://github.com/AccessKit/accesskit/commit/5332ac0927b7fb78eff6b8b68c21ef4c801aae7c))
+* Support the Document interface on Unix ([#780](https://github.com/AccessKit/accesskit/issues/780)) ([58412b8](https://github.com/AccessKit/accesskit/commit/58412b89d64a00b2f79563c2ae8dc6b9e06cb68e))
+* Support the EditableText interface on Unix ([#779](https://github.com/AccessKit/accesskit/issues/779)) ([df0a19b](https://github.com/AccessKit/accesskit/commit/df0a19bab9125026ce2c2f6ac0f464909626563d))
+
+
+### Bug Fixes
+
+* Document attributes casing on Unix ([#783](https://github.com/AccessKit/accesskit/issues/783)) ([170aa35](https://github.com/AccessKit/accesskit/commit/170aa35f7e4dbb7fcfaabf73bda3942a19ee9a03))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * accesskit bumped from 0.24.1 to 0.25.0
+    * accesskit_consumer bumped from 0.38.0 to 0.39.0
+
 ## [0.19.1](https://github.com/AccessKit/accesskit/compare/accesskit_atspi_common-v0.19.0...accesskit_atspi_common-v0.19.1) (2026-07-14)
 
 

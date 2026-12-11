@@ -24,7 +24,7 @@ use std::{
 };
 
 use crate::{
-    Action as AtspiAction, Error, ObjectEvent, Property, Rect as AtspiRect, Result,
+    Action as AtspiAction, DocumentEvent, Error, ObjectEvent, Property, Rect as AtspiRect, Result,
     adapter::Adapter,
     context::{AppContext, Context},
     filters::filter,
@@ -336,6 +336,9 @@ impl NodeWrapper<'_> {
         if atspi_role != AtspiRole::ToggleButton && state.toggled().is_some() {
             atspi_state.insert(State::Checkable);
         }
+        if state.is_busy() {
+            atspi_state.insert(State::Busy);
+        }
         if state.is_modal() {
             atspi_state.insert(State::Modal);
         }
@@ -370,10 +373,12 @@ impl NodeWrapper<'_> {
             _ => {}
         }
 
-        if state.is_read_only_supported() && state.is_read_only_or_disabled() {
-            atspi_state.insert(State::ReadOnly);
-        } else {
-            atspi_state.insert(State::Enabled | State::Sensitive);
+        if !state.is_disabled() {
+            if state.is_read_only_supported() && state.is_read_only() {
+                atspi_state.insert(State::ReadOnly);
+            } else {
+                atspi_state.insert(State::Enabled | State::Sensitive);
+            }
         }
 
         if self.is_focused() {
@@ -397,6 +402,10 @@ impl NodeWrapper<'_> {
             .map(|s| s.to_string())
     }
 
+    fn html_id(&self) -> Option<&str> {
+        self.0.html_id()
+    }
+
     fn braille_label(&self) -> Option<&str> {
         self.0.braille_label()
     }
@@ -415,6 +424,9 @@ impl NodeWrapper<'_> {
         }
         if let Some(size_of_set) = self.size_of_set() {
             attributes.insert("setsize", size_of_set);
+        }
+        if let Some(html_id) = self.html_id() {
+            attributes.insert("id", html_id.to_string());
         }
         if let Some(label) = self.braille_label() {
             attributes.insert("braillelabel", label.to_string());
@@ -438,8 +450,23 @@ impl NodeWrapper<'_> {
         self.0.raw_bounds().is_some() || self.is_root()
     }
 
+    fn supports_document(&self) -> bool {
+        matches!(self.0.role(), Role::RootWebArea | Role::PdfRoot)
+    }
+
+    fn supports_editable_text(&self) -> bool {
+        self.0.is_text_input() && self.0.supports_text_ranges()
+    }
+
     fn supports_hyperlink(&self) -> bool {
         self.0.supports_url()
+    }
+
+    fn supports_image(&self) -> bool {
+        matches!(
+            self.0.role(),
+            Role::Canvas | Role::DocCover | Role::GraphicsSymbol | Role::Image | Role::SvgRoot
+        )
     }
 
     fn supports_selection(&self) -> bool {
@@ -462,8 +489,17 @@ impl NodeWrapper<'_> {
         if self.supports_component() {
             interfaces.insert(Interface::Component);
         }
+        if self.supports_document() {
+            interfaces.insert(Interface::Document);
+        }
+        if self.supports_editable_text() {
+            interfaces.insert(Interface::EditableText);
+        }
         if self.supports_hyperlink() {
             interfaces.insert(Interface::Hyperlink);
+        }
+        if self.supports_image() {
+            interfaces.insert(Interface::Image);
         }
         if self.supports_selection() {
             interfaces.insert(Interface::Selection);
@@ -531,8 +567,34 @@ impl NodeWrapper<'_> {
         })
     }
 
+    fn document_attributes(&self) -> HashMap<&'static str, String> {
+        let mut attributes = HashMap::new();
+        if let Some(title) = self.0.label() {
+            attributes.insert("Title", title);
+        }
+        if let Some(uri) = self.0.url() {
+            attributes.insert("URI", uri.to_string());
+        }
+
+        attributes
+    }
+
+    fn document_attribute_value(&self, name: &str) -> Option<String> {
+        self.document_attributes()
+            .into_iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value)
+    }
+
     fn current_value(&self) -> Option<f64> {
         self.0.numeric_value()
+    }
+
+    fn value_text(&self) -> Option<String> {
+        if self.0.label_comes_from_value() {
+            return None;
+        }
+        self.0.value()
     }
 
     pub(crate) fn notify_changes(
@@ -545,6 +607,7 @@ impl NodeWrapper<'_> {
         self.notify_property_changes(adapter, old);
         self.notify_bounds_changes(window_bounds, adapter, old);
         self.notify_children_changes(adapter, old);
+        self.notify_document_changes(adapter, old);
     }
 
     fn notify_state_changes(&self, adapter: &Adapter, old: &NodeWrapper<'_>) {
@@ -605,7 +668,7 @@ impl NodeWrapper<'_> {
             );
         }
         if let Some(value) = self.current_value() {
-            if Some(value) != old.current_value() {
+            if Some(value) != old.current_value() || self.value_text() != old.value_text() {
                 adapter.emit_object_event(
                     self.id(),
                     ObjectEvent::PropertyChanged(Property::Value(value)),
@@ -624,6 +687,12 @@ impl NodeWrapper<'_> {
             if let Some(extents) = self.extents(window_bounds, CoordType::Window) {
                 adapter.emit_object_event(self.id(), ObjectEvent::BoundsChanged(extents.into()));
             }
+        }
+    }
+
+    fn notify_document_changes(&self, adapter: &Adapter, old: &NodeWrapper<'_>) {
+        if self.supports_document() && old.0.is_busy() && !self.0.is_busy() {
+            adapter.emit_document_event(self.id(), DocumentEvent::LoadComplete);
         }
     }
 
@@ -966,11 +1035,35 @@ impl PlatformNode {
         })
     }
 
+    pub fn supports_document(&self) -> Result<bool> {
+        self.resolve(|node| Ok(NodeWrapper(&node).supports_document()))
+    }
+
+    pub fn document_attributes(&self) -> Result<HashMap<&'static str, String>> {
+        self.resolve(|node| Ok(NodeWrapper(&node).document_attributes()))
+    }
+
+    pub fn document_attribute_value(&self, name: &str) -> Result<String> {
+        self.resolve(|node| {
+            Ok(NodeWrapper(&node)
+                .document_attribute_value(name)
+                .unwrap_or_default())
+        })
+    }
+
+    pub fn supports_editable_text(&self) -> Result<bool> {
+        self.resolve(|node| Ok(NodeWrapper(&node).supports_editable_text()))
+    }
+
     pub fn supports_hyperlink(&self) -> Result<bool> {
         self.resolve(|node| {
             let wrapper = NodeWrapper(&node);
             Ok(wrapper.supports_hyperlink())
         })
+    }
+
+    pub fn supports_image(&self) -> Result<bool> {
+        self.resolve(|node| Ok(NodeWrapper(&node).supports_image()))
     }
 
     pub fn supports_selection(&self) -> Result<bool> {
@@ -1136,6 +1229,23 @@ impl PlatformNode {
         Ok(true)
     }
 
+    pub fn set_text_contents(&self, value: &str) -> Result<bool> {
+        self.resolve_with_context(|node, tree, context| {
+            if node.is_read_only() {
+                return Ok(false);
+            }
+            let (target_node, target_tree) =
+                tree.state().locate_node(self.id).ok_or(Error::Defunct)?;
+            context.do_action(ActionRequest {
+                action: Action::SetValue,
+                target_tree,
+                target_node,
+                data: Some(ActionData::Value(value.into())),
+            });
+            Ok(true)
+        })
+    }
+
     pub fn n_anchors(&self) -> Result<i32> {
         self.resolve(|node| if node.url().is_some() { Ok(1) } else { Ok(0) })
     }
@@ -1176,6 +1286,24 @@ impl PlatformNode {
 
     pub fn hyperlink_is_valid(&self) -> Result<bool> {
         self.resolve(|node| Ok(node.url().is_some()))
+    }
+
+    pub fn image_description(&self) -> Result<String> {
+        self.description()
+    }
+
+    pub fn image_extents(&self, coord_type: CoordType) -> Result<AtspiRect> {
+        self.extents(coord_type)
+    }
+
+    pub fn image_position(&self, coord_type: CoordType) -> Result<(i32, i32)> {
+        let extents = self.image_extents(coord_type)?;
+        Ok((extents.x, extents.y))
+    }
+
+    pub fn image_size(&self) -> Result<(i32, i32)> {
+        let extents = self.image_extents(CoordType::Window)?;
+        Ok((extents.width, extents.height))
     }
 
     pub fn n_selected_children(&self) -> Result<i32> {
@@ -1652,6 +1780,13 @@ impl PlatformNode {
         self.resolve(|node| {
             let wrapper = NodeWrapper(&node);
             Ok(wrapper.current_value().unwrap_or(0.0))
+        })
+    }
+
+    pub fn value_text(&self) -> Result<String> {
+        self.resolve(|node| {
+            let wrapper = NodeWrapper(&node);
+            Ok(wrapper.value_text().unwrap_or_default())
         })
     }
 

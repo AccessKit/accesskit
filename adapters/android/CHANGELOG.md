@@ -1,5 +1,84 @@
 # Changelog
 
+## [0.10.0](https://github.com/AccessKit/accesskit/compare/accesskit_android-v0.9.1...accesskit_android-v0.10.0) (2026-12-06)
+
+
+### ⚠ BREAKING CHANGES
+
+* Update jni to 0.22
+
+### deps
+
+* Update jni to 0.22 ([93c9a5d](https://github.com/AccessKit/accesskit/commit/93c9a5dc7d3c168a296ecafc01e4d00abaad9535))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * accesskit_consumer bumped from 0.39.2 to 0.39.3
+
+## [0.9.1](https://github.com/AccessKit/accesskit/compare/accesskit_android-v0.9.0...accesskit_android-v0.9.1) (2026-10-25)
+
+
+### Bug Fixes
+
+* Avoid disclosing the content of password inputs ([#841](https://github.com/AccessKit/accesskit/issues/841)) ([d62a496](https://github.com/AccessKit/accesskit/commit/d62a49614ffbb0d85ce2d34e0340df711eb86e46))
+* Fix a crash when typing into an empty field on Android ([#813](https://github.com/AccessKit/accesskit/issues/813)) ([115887d](https://github.com/AccessKit/accesskit/commit/115887d84f0254cfcad1d9a79d93bba1fde79e75))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * accesskit bumped from 0.25.1 to 0.25.2
+    * accesskit_consumer bumped from 0.39.1 to 0.39.2
+
+## [0.9.0](https://github.com/AccessKit/accesskit/compare/accesskit_android-v0.8.0...accesskit_android-v0.9.0) (2026-09-25)
+
+
+### Features
+
+* Support adjusting sliders on Android ([#807](https://github.com/AccessKit/accesskit/issues/807)) ([d5abbd7](https://github.com/AccessKit/accesskit/commit/d5abbd7ddc123b9c4255237a17903fa357f76a16))
+* Support live regions on Android ([#795](https://github.com/AccessKit/accesskit/issues/795)) ([c978212](https://github.com/AccessKit/accesskit/commit/c978212671e028175113ea92b987e62ed4be532d))
+
+
+### Bug Fixes
+
+* Don't raise events if Android accessibility gets disabled ([#803](https://github.com/AccessKit/accesskit/issues/803)) ([c4e9eeb](https://github.com/AccessKit/accesskit/commit/c4e9eebcf3f1f3248e58f12e67f51d2ace91e895))
+* Don't try raising Android events on a detached host view ([#800](https://github.com/AccessKit/accesskit/issues/800)) ([4897f13](https://github.com/AccessKit/accesskit/commit/4897f1325fad0217c99a80bf772e22266fc203b4))
+* Ignore text selection actions for a dead node on Android ([#799](https://github.com/AccessKit/accesskit/issues/799)) ([d8b3e1f](https://github.com/AccessKit/accesskit/commit/d8b3e1f964fda0f3c8cb63910c23e21cac4cba05))
+* Make the Android injecting adapter usable from any thread ([#796](https://github.com/AccessKit/accesskit/issues/796)) ([2d37724](https://github.com/AccessKit/accesskit/commit/2d377245a64b7af4250665f54e5b62cba9815b8a))
+* Use an integer range type on Android when applicable ([#806](https://github.com/AccessKit/accesskit/issues/806)) ([a63f202](https://github.com/AccessKit/accesskit/commit/a63f20222f37dc41b6542553b9d1ac5ae700bdf9))
+
+
+### Performance Improvements
+
+* Only return QueuedEvents when needed on Android ([#798](https://github.com/AccessKit/accesskit/issues/798)) ([8b751e7](https://github.com/AccessKit/accesskit/commit/8b751e7069864f75188c7626db68d633cb6c2ad9))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * accesskit bumped from 0.25.0 to 0.25.1
+    * accesskit_consumer bumped from 0.39.0 to 0.39.1
+
+## [0.8.0](https://github.com/AccessKit/accesskit/compare/accesskit_android-v0.7.5...accesskit_android-v0.8.0) (2026-08-29)
+
+
+### Features
+
+* Add html_id node property ([#776](https://github.com/AccessKit/accesskit/issues/776)) ([5332ac0](https://github.com/AccessKit/accesskit/commit/5332ac0927b7fb78eff6b8b68c21ef4c801aae7c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * accesskit bumped from 0.24.1 to 0.25.0
+    * accesskit_consumer bumped from 0.38.0 to 0.39.0
+
 ## [0.7.5](https://github.com/AccessKit/accesskit/compare/accesskit_android-v0.7.4...accesskit_android-v0.7.5) (2026-07-14)
 
 

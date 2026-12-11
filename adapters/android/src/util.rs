@@ -4,8 +4,15 @@
 // the LICENSE-MIT file), at your option.
 
 use accesskit_consumer::{FullNodeId, NodeRef};
-use jni::{JNIEnv, objects::JObject, sys::jint};
-use std::collections::HashMap;
+use jni::{
+    Env,
+    errors::Result,
+    jni_sig, jni_str,
+    objects::JObject,
+    refs::Global,
+    sys::{jfloat, jint},
+};
+use std::{collections::HashMap, sync::OnceLock};
 
 pub(crate) const ACTION_FOCUS: jint = 1 << 0;
 pub(crate) const ACTION_CLICK: jint = 1 << 4;
@@ -16,6 +23,7 @@ pub(crate) const ACTION_PREVIOUS_AT_MOVEMENT_GRANULARITY: jint = 1 << 9;
 pub(crate) const ACTION_SCROLL_FORWARD: jint = 1 << 12;
 pub(crate) const ACTION_SCROLL_BACKWARD: jint = 1 << 13;
 pub(crate) const ACTION_SET_SELECTION: jint = 1 << 17;
+pub(crate) const ACTION_SET_PROGRESS: jint = 0x0102003d;
 
 pub(crate) const ACTION_ARGUMENT_MOVEMENT_GRANULARITY_INT: &str =
     "ACTION_ARGUMENT_MOVEMENT_GRANULARITY_INT";
@@ -23,6 +31,8 @@ pub(crate) const ACTION_ARGUMENT_EXTEND_SELECTION_BOOLEAN: &str =
     "ACTION_ARGUMENT_EXTEND_SELECTION_BOOLEAN";
 pub(crate) const ACTION_ARGUMENT_SELECTION_START_INT: &str = "ACTION_ARGUMENT_SELECTION_START_INT";
 pub(crate) const ACTION_ARGUMENT_SELECTION_END_INT: &str = "ACTION_ARGUMENT_SELECTION_END_INT";
+pub(crate) const ACTION_ARGUMENT_PROGRESS_VALUE: &str =
+    "android.view.accessibility.action.ARGUMENT_PROGRESS_VALUE";
 
 pub(crate) const CONTENT_CHANGE_TYPE_SUBTREE: jint = 1 << 0;
 
@@ -57,7 +67,69 @@ pub(crate) const MOVEMENT_GRANULARITY_WORD: jint = 1 << 1;
 pub(crate) const MOVEMENT_GRANULARITY_LINE: jint = 1 << 2;
 pub(crate) const MOVEMENT_GRANULARITY_PARAGRAPH: jint = 1 << 3;
 
+pub(crate) const RANGE_TYPE_INT: jint = 0;
 pub(crate) const RANGE_TYPE_FLOAT: jint = 1;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Range {
+    pub(crate) current: f64,
+    pub(crate) min: f64,
+    pub(crate) max: f64,
+    step: Option<f64>,
+}
+
+impl Range {
+    pub(crate) fn from_node(node: &NodeRef) -> Option<Self> {
+        if node.has_value() {
+            return None;
+        }
+        Some(Self {
+            current: node.numeric_value()?,
+            min: node.min_numeric_value()?,
+            max: node.max_numeric_value()?,
+            step: node.numeric_value_step(),
+        })
+    }
+
+    fn range_type(&self) -> jint {
+        let is_integral = |value: f64| value.fract() == 0.0;
+        if is_integral(self.current)
+            && is_integral(self.min)
+            && is_integral(self.max)
+            && self.step.is_none_or(is_integral)
+        {
+            RANGE_TYPE_INT
+        } else {
+            RANGE_TYPE_FLOAT
+        }
+    }
+
+    pub(crate) fn current_item_index(&self) -> jint {
+        if self.max > self.min && self.current >= self.min && self.current <= self.max {
+            ((self.current - self.min) * 100.0 / (self.max - self.min)) as jint
+        } else {
+            0
+        }
+    }
+
+    pub(crate) fn to_java<'local>(self, env: &mut Env<'local>) -> Result<JObject<'local>> {
+        let range_info_class = env.find_class(jni_str!(
+            "android/view/accessibility/AccessibilityNodeInfo$RangeInfo"
+        ))?;
+        env.call_static_method(
+            &range_info_class,
+            jni_str!("obtain"),
+            jni_sig!("(IFFF)Landroid/view/accessibility/AccessibilityNodeInfo$RangeInfo;"),
+            &[
+                self.range_type().into(),
+                (self.min as f32).into(),
+                (self.max as f32).into(),
+                (self.current as f32).into(),
+            ],
+        )?
+        .l()
+    }
+}
 
 #[derive(Debug, Default)]
 pub(crate) struct NodeIdMap {
@@ -87,51 +159,98 @@ impl NodeIdMap {
     }
 }
 
-pub(crate) fn bundle_contains_key(env: &mut JNIEnv, bundle: &JObject, key: &str) -> bool {
-    let key = env.new_string(key).unwrap();
+pub(crate) fn bundle_contains_key(env: &mut Env, bundle: &JObject, key: &str) -> Result<bool> {
+    let key = env.new_string(key)?;
     env.call_method(
         bundle,
-        "containsKey",
-        "(Ljava/lang/String;)Z",
+        jni_str!("containsKey"),
+        jni_sig!("(Ljava/lang/String;)Z"),
         &[(&key).into()],
-    )
-    .unwrap()
+    )?
     .z()
-    .unwrap()
 }
 
-pub(crate) fn bundle_get_int(env: &mut JNIEnv, bundle: &JObject, key: &str) -> jint {
-    let key = env.new_string(key).unwrap();
-    env.call_method(bundle, "getInt", "(Ljava/lang/String;)I", &[(&key).into()])
-        .unwrap()
-        .i()
-        .unwrap()
-}
-
-pub(crate) fn bundle_get_bool(env: &mut JNIEnv, bundle: &JObject, key: &str) -> bool {
-    let key = env.new_string(key).unwrap();
+pub(crate) fn bundle_get_int(env: &mut Env, bundle: &JObject, key: &str) -> Result<jint> {
+    let key = env.new_string(key)?;
     env.call_method(
         bundle,
-        "getBoolean",
-        "(Ljava/lang/String;)Z",
+        jni_str!("getInt"),
+        jni_sig!("(Ljava/lang/String;)I"),
         &[(&key).into()],
-    )
-    .unwrap()
+    )?
+    .i()
+}
+
+pub(crate) fn bundle_get_float(env: &mut Env, bundle: &JObject, key: &str) -> Result<jfloat> {
+    let key = env.new_string(key)?;
+    env.call_method(
+        bundle,
+        jni_str!("getFloat"),
+        jni_sig!("(Ljava/lang/String;)F"),
+        &[(&key).into()],
+    )?
+    .f()
+}
+
+pub(crate) fn bundle_get_bool(env: &mut Env, bundle: &JObject, key: &str) -> Result<bool> {
+    let key = env.new_string(key)?;
+    env.call_method(
+        bundle,
+        jni_str!("getBoolean"),
+        jni_sig!("(Ljava/lang/String;)Z"),
+        &[(&key).into()],
+    )?
     .z()
-    .unwrap()
+}
+
+fn get_context<'local>(env: &mut Env<'local>, view: &JObject) -> Result<JObject<'local>> {
+    env.call_method(
+        view,
+        jni_str!("getContext"),
+        jni_sig!("()Landroid/content/Context;"),
+        &[],
+    )?
+    .l()
 }
 
 pub(crate) fn get_package_name<'local>(
-    env: &mut JNIEnv<'local>,
+    env: &mut Env<'local>,
     view: &JObject,
-) -> JObject<'local> {
-    let context = env
-        .call_method(view, "getContext", "()Landroid/content/Context;", &[])
-        .unwrap()
-        .l()
-        .unwrap();
-    env.call_method(&context, "getPackageName", "()Ljava/lang/String;", &[])
-        .unwrap()
-        .l()
-        .unwrap()
+) -> Result<JObject<'local>> {
+    let context = get_context(env, view)?;
+    env.call_method(
+        &context,
+        jni_str!("getPackageName"),
+        jni_sig!("()Ljava/lang/String;"),
+        &[],
+    )?
+    .l()
+}
+
+fn accessibility_manager(
+    env: &mut Env,
+    view: &JObject,
+) -> Result<&'static Global<JObject<'static>>> {
+    static MANAGER: OnceLock<Global<JObject<'static>>> = OnceLock::new();
+    if let Some(manager) = MANAGER.get() {
+        return Ok(manager);
+    }
+    let context = get_context(env, view)?;
+    let service_name = env.new_string("accessibility")?;
+    let manager = env
+        .call_method(
+            &context,
+            jni_str!("getSystemService"),
+            jni_sig!("(Ljava/lang/String;)Ljava/lang/Object;"),
+            &[(&service_name).into()],
+        )?
+        .l()?;
+    let manager = env.new_global_ref(manager)?;
+    Ok(MANAGER.get_or_init(|| manager))
+}
+
+pub(crate) fn is_accessibility_enabled(env: &mut Env, view: &JObject) -> Result<bool> {
+    let manager = accessibility_manager(env, view)?;
+    env.call_method(manager, jni_str!("isEnabled"), jni_sig!("()Z"), &[])?
+        .z()
 }

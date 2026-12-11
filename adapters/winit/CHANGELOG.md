@@ -147,6 +147,66 @@
     * accesskit_macos bumped from 0.18.0 to 0.18.1
     * accesskit_unix bumped from 0.13.0 to 0.13.1
 
+## [0.34.3](https://github.com/AccessKit/accesskit/compare/accesskit_winit-v0.34.2...accesskit_winit-v0.34.3) (2026-12-06)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * accesskit_windows bumped from 0.35.2 to 0.35.3
+    * accesskit_macos bumped from 0.27.2 to 0.27.3
+    * accesskit_unix bumped from 0.24.1 to 0.24.2
+    * accesskit_android bumped from 0.9.1 to 0.10.0
+    * accesskit_ios bumped from 0.2.2 to 0.3.0
+
+## [0.34.2](https://github.com/AccessKit/accesskit/compare/accesskit_winit-v0.34.1...accesskit_winit-v0.34.2) (2026-10-25)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * accesskit bumped from 0.25.1 to 0.25.2
+    * accesskit_windows bumped from 0.35.1 to 0.35.2
+    * accesskit_macos bumped from 0.27.1 to 0.27.2
+    * accesskit_unix bumped from 0.24.0 to 0.24.1
+    * accesskit_android bumped from 0.9.0 to 0.9.1
+    * accesskit_ios bumped from 0.2.1 to 0.2.2
+
+## [0.34.1](https://github.com/AccessKit/accesskit/compare/accesskit_winit-v0.34.0...accesskit_winit-v0.34.1) (2026-09-25)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * accesskit bumped from 0.25.0 to 0.25.1
+    * accesskit_windows bumped from 0.35.0 to 0.35.1
+    * accesskit_macos bumped from 0.27.0 to 0.27.1
+    * accesskit_unix bumped from 0.23.0 to 0.24.0
+    * accesskit_android bumped from 0.8.0 to 0.9.0
+    * accesskit_ios bumped from 0.2.0 to 0.2.1
+
+## [0.34.0](https://github.com/AccessKit/accesskit/compare/accesskit_winit-v0.33.2...accesskit_winit-v0.34.0) (2026-08-29)
+
+
+### Features
+
+* Add html_id node property ([#776](https://github.com/AccessKit/accesskit/issues/776)) ([5332ac0](https://github.com/AccessKit/accesskit/commit/5332ac0927b7fb78eff6b8b68c21ef4c801aae7c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * accesskit bumped from 0.24.1 to 0.25.0
+    * accesskit_windows bumped from 0.34.0 to 0.35.0
+    * accesskit_macos bumped from 0.26.3 to 0.27.0
+    * accesskit_unix bumped from 0.22.1 to 0.23.0
+    * accesskit_android bumped from 0.7.5 to 0.8.0
+    * accesskit_ios bumped from 0.1.2 to 0.2.0
+
 ## [0.33.2](https://github.com/AccessKit/accesskit/compare/accesskit_winit-v0.33.1...accesskit_winit-v0.33.2) (2026-07-14)
 
 
