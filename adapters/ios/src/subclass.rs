@@ -7,22 +7,26 @@ use accesskit::{
     ActionHandler, ActivationHandler, DeactivationHandler, NodeId, TreeId, TreeUpdate,
 };
 use objc2::{
-    ClassType, DeclaredClass,
+    DeclaredClass,
     declare::ClassBuilder,
-    declare_class,
+    define_class,
     ffi::{
         OBJC_ASSOCIATION_RETAIN_NONATOMIC, objc_getAssociatedObject, objc_setAssociatedObject,
         object_setClass,
     },
-    msg_send, msg_send_id,
-    mutability::MainThreadOnly,
+    msg_send,
     rc::Retained,
     runtime::{AnyClass, AnyObject, Bool, Sel},
     sel,
 };
-use objc2_foundation::{CGPoint, MainThreadMarker, NSArray, NSObject};
+use objc2_foundation::{MainThreadMarker, NSArray, NSObject, NSPoint};
 use objc2_ui_kit::{UIView, UIWindow};
-use std::{ffi::c_void, ptr::null_mut, sync::Mutex};
+use std::{
+    ffi::{CString, c_void},
+    ptr::null_mut,
+    str::FromStr,
+    sync::Mutex,
+};
 
 use crate::{Adapter, TextTokenizer, event::QueuedEvents};
 
@@ -39,18 +43,11 @@ struct AssociatedObjectIvars {
     prev_class: &'static AnyClass,
 }
 
-declare_class!(
+define_class!(
+    #[unsafe(super(NSObject))]
+    #[ivars = AssociatedObjectIvars]
+    #[name = "AccessKitSubclassAssociatedObject"]
     struct AssociatedObject;
-
-    unsafe impl ClassType for AssociatedObject {
-        type Super = NSObject;
-        type Mutability = MainThreadOnly;
-        const NAME: &'static str = "AccessKitSubclassAssociatedObject";
-    }
-
-    impl DeclaredClass for AssociatedObject {
-        type Ivars = AssociatedObjectIvars;
-    }
 );
 
 impl AssociatedObject {
@@ -64,7 +61,7 @@ impl AssociatedObject {
             prev_class,
         });
 
-        unsafe { msg_send_id![super(this), init] }
+        unsafe { msg_send![super(this), init] }
     }
 }
 

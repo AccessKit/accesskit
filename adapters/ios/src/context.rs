@@ -44,7 +44,7 @@ pub(crate) struct ActiveTextInput {
 pub(crate) type ActiveTextInputCell = Rc<RefCell<Option<ActiveTextInput>>>;
 
 pub(crate) struct Context {
-    pub(crate) view: WeakId<UIView>,
+    pub(crate) view: Weak<UIView>,
     pub(crate) tree: RefCell<Tree>,
     pub(crate) action_handler: Rc<dyn ActionHandlerNoMut>,
     platform_nodes: RefCell<HashMap<FullNodeId, Retained<PlatformNode>>>,
@@ -69,7 +69,7 @@ impl Debug for Context {
 
 impl Context {
     pub(crate) fn new(
-        view: WeakId<UIView>,
+        view: Weak<UIView>,
         tree: Tree,
         action_handler: Rc<dyn ActionHandlerNoMut>,
         active_text_input: ActiveTextInputCell,
