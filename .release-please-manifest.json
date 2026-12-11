@@ -1,1 +1,1 @@
-{"accesskit":"0.25.2","accesskit_consumer":"0.39.3","adapters/macos":"0.27.3","adapters/windows":"0.35.3","adapters/winit":"0.34.3","adapters/unix":"0.24.2","adapters/atspi-common":"0.21.2","adapters/android":"0.10.0","adapters/ios":"0.3.0","example_common":"0.0.2"}
+{"accesskit":"0.25.2","accesskit_consumer":"0.39.3","adapters/macos":"0.27.3","adapters/windows":"0.35.3","adapters/winit":"0.34.4","adapters/unix":"0.25.0","adapters/atspi-common":"0.22.0","adapters/android":"0.11.0","adapters/ios":"0.4.0","example_common":"0.0.2"}
