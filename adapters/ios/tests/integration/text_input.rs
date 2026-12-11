@@ -6,20 +6,23 @@
 use std::{cell::RefCell, ffi::c_void, ops::Range, rc::Rc};
 
 use accesskit::{
-    Action, ActionData, ActionRequest, Node, NodeId, Rect, Role, TextDirection, TextSelection,
-    TreeId, TreeInfo, TreeUpdate,
+    Action, ActionData, ActionRequest, Color, Node, NodeId, Rect, Role, TextDecoration,
+    TextDecorationStyle, TextDirection, TextSelection, TreeId, TreeInfo, TreeUpdate,
 };
 use accesskit_ios::{Adapter, TextPosition, TextRange};
 use objc2::rc::Retained;
 use objc2::runtime::{Bool, NSObjectProtocol, ProtocolObject};
 use objc2::{ProtocolType, msg_send, msg_send_id};
 use objc2_foundation::{
-    CGPoint, CGRect, CGSize, NSArray, NSComparisonResult, NSInteger, NSObject, NSString,
+    CGPoint, CGRect, CGSize, NSArray, NSAttributedString, NSAttributedStringKey,
+    NSComparisonResult, NSInteger, NSObject, NSString,
 };
 use objc2_ui_kit::{
-    UIKeyInput, UITextField, UITextGranularity, UITextInput, UITextInputStringTokenizer,
-    UITextInputTokenizer, UITextInputTraits, UITextLayoutDirection, UITextPosition, UITextRange,
-    UITextSelectionRect, UITextStorageDirection, UIView, UIWindow,
+    NSFontAttributeName, NSForegroundColorAttributeName, NSUnderlineStyleAttributeName,
+    UIAccessibilitySpeechAttributeLanguage, UIFont, UIFontDescriptorSymbolicTraits, UIKeyInput,
+    UITextField, UITextGranularity, UITextInput, UITextInputStringTokenizer, UITextInputTokenizer,
+    UITextInputTraits, UITextLayoutDirection, UITextPosition, UITextRange, UITextSelectionRect,
+    UITextStorageDirection, UIView, UIWindow,
 };
 
 use crate::harness::{Test, tests};
@@ -49,6 +52,15 @@ pub const TESTS: &[Test] = tests![
     focus_is_not_redirected_to_the_input_voiceover_is_on,
     the_edited_input_can_be_set_before_activation,
     the_element_is_replaced_when_the_input_becomes_read_only,
+    styled_runs_have_attributes,
+    underlined_text_has_a_font,
+    bold_runs_only_differ_by_their_weight,
+    unknown_font_families_are_not_substituted,
+    bold_and_italic_are_kept_when_the_family_lacks_the_face,
+    the_family_is_kept_when_it_has_the_face,
+    text_without_attributes_has_no_attributed_value,
+    passwords_have_no_attributed_value,
+    attributes_of_the_edited_input_are_available,
 ];
 
 const INPUT: NodeId = NodeId(0);
@@ -542,4 +554,161 @@ fn the_element_is_replaced_when_the_input_becomes_read_only() {
     assert!(!read_only.isEqual(&editable));
     fixture.update(input(Role::TextInput, "hello", None));
     assert!(is_text_input(&fixture.element()));
+}
+
+const BLACK: Color = Color {
+    red: 0,
+    green: 0,
+    blue: 0,
+    alpha: 255,
+};
+const UNDERLINE: TextDecoration = TextDecoration {
+    style: TextDecorationStyle::Solid,
+    color: BLACK,
+};
+
+fn input_with_styled_second_line(style: impl FnOnce(&mut Node)) -> TreeUpdate {
+    let mut update = laid_out_input(&["plain\n", "styled"]);
+    style(&mut update.nodes[2].1);
+    update
+}
+
+fn attributed_value(element: &NSObject) -> Option<Retained<NSAttributedString>> {
+    unsafe { msg_send_id![element, accessibilityAttributedValue] }
+}
+
+fn attribute(
+    text: &NSAttributedString,
+    index: usize,
+    key: &NSAttributedStringKey,
+) -> Option<Retained<NSObject>> {
+    unsafe {
+        let attributes = text.attributesAtIndex_effectiveRange(index, std::ptr::null_mut());
+        attributes
+            .objectForKey(key)
+            .map(|attribute| Retained::cast(attribute))
+    }
+}
+
+fn plain_and_styled_fonts(style: impl FnOnce(&mut Node)) -> (Retained<UIFont>, Retained<UIFont>) {
+    let text =
+        attributed_value(&Fixture::new(input_with_styled_second_line(style)).element()).unwrap();
+    let font =
+        |index| unsafe { Retained::cast(attribute(&text, index, NSFontAttributeName).unwrap()) };
+    (font(0), font(6))
+}
+
+fn styled_runs_have_attributes() {
+    let fixture = Fixture::new(input_with_styled_second_line(|run| {
+        run.set_foreground_color(BLACK);
+        run.set_language("fr");
+    }));
+    let text = attributed_value(&fixture.element()).unwrap();
+    assert_eq!(text.string().to_string(), "plain\nstyled");
+    for key in unsafe {
+        [
+            NSForegroundColorAttributeName,
+            UIAccessibilitySpeechAttributeLanguage,
+        ]
+    } {
+        assert!(attribute(&text, 5, key).is_none());
+        assert!(attribute(&text, 6, key).is_some());
+    }
+
+    let (_, font) = plain_and_styled_fonts(|run| {
+        run.set_font_weight(700.0);
+        run.set_italic();
+        run.set_font_size(32.0);
+        run.set_font_family("Courier New");
+    });
+    unsafe {
+        let traits = font.fontDescriptor().symbolicTraits();
+        assert!(traits.contains(
+            UIFontDescriptorSymbolicTraits::UIFontDescriptorTraitBold
+                | UIFontDescriptorSymbolicTraits::UIFontDescriptorTraitItalic
+        ));
+        assert_eq!(font.pointSize(), 32.0);
+        assert_eq!(font.familyName().to_string(), "Courier New");
+    }
+}
+
+fn underlined_text_has_a_font() {
+    let fixture = Fixture::new(input_with_styled_second_line(|run| {
+        run.set_underline(UNDERLINE)
+    }));
+    let text = attributed_value(&fixture.element()).unwrap();
+    unsafe {
+        assert!(attribute(&text, 6, NSUnderlineStyleAttributeName).is_some());
+        assert!(attribute(&text, 6, NSFontAttributeName).is_some());
+    }
+}
+
+fn bold_runs_only_differ_by_their_weight() {
+    let (plain, bold) = plain_and_styled_fonts(|run| run.set_font_weight(700.0));
+    let is_bold = |font: &UIFont| unsafe {
+        font.fontDescriptor()
+            .symbolicTraits()
+            .contains(UIFontDescriptorSymbolicTraits::UIFontDescriptorTraitBold)
+    };
+    assert!(!is_bold(&plain));
+    assert!(is_bold(&bold));
+    unsafe {
+        assert_eq!(plain.familyName(), bold.familyName());
+        assert_eq!(plain.pointSize(), bold.pointSize());
+    }
+}
+
+fn unknown_font_families_are_not_substituted() {
+    let (plain, unknown) = plain_and_styled_fonts(|run| {
+        run.set_font_family("No Such Family");
+        run.set_italic();
+    });
+    unsafe { assert_eq!(unknown.familyName(), plain.familyName()) };
+}
+
+fn bold_italic_font(family: &str) -> Retained<UIFont> {
+    let (_, font) = plain_and_styled_fonts(|run| {
+        run.set_font_weight(700.0);
+        run.set_italic();
+        run.set_font_family(family);
+    });
+    let traits = unsafe { font.fontDescriptor().symbolicTraits() };
+    assert!(traits.contains(
+        UIFontDescriptorSymbolicTraits::UIFontDescriptorTraitBold
+            | UIFontDescriptorSymbolicTraits::UIFontDescriptorTraitItalic
+    ));
+    font
+}
+
+fn bold_and_italic_are_kept_when_the_family_lacks_the_face() {
+    for family in ["Futura", "PingFang SC"] {
+        bold_italic_font(family);
+    }
+}
+
+fn the_family_is_kept_when_it_has_the_face() {
+    let family = "Avenir Next Condensed";
+    let font = bold_italic_font(family);
+    assert_eq!(unsafe { font.familyName() }.to_string(), family);
+}
+
+fn text_without_attributes_has_no_attributed_value() {
+    let fixture = Fixture::new(input_with_styled_second_line(|_| ()));
+    assert!(attributed_value(&fixture.element()).is_none());
+}
+
+fn passwords_have_no_attributed_value() {
+    let mut update = input(Role::PasswordInput, "secret", None);
+    update.nodes[1].1.set_italic();
+    assert!(attributed_value(&Fixture::new(update).element()).is_none());
+}
+
+fn attributes_of_the_edited_input_are_available() {
+    let fixture = Fixture::new(input_with_styled_second_line(|run| run.set_italic()));
+    let _ = fixture.element();
+    assert!(fixture.adapter.edited_attributed_text().is_none());
+    let view = unsafe { UITextField::new(mtm()) };
+    fixture.edit(&view);
+    let text = fixture.adapter.edited_attributed_text().unwrap();
+    assert_eq!(text.string().to_string(), "plain\nstyled");
 }

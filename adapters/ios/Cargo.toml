@@ -32,13 +32,18 @@ objc2-foundation = { version = "0.2.0", features = [
     "NSZone",
 ] }
 objc2-ui-kit = { version = "0.2.0", features = [
+    "NSAttributedString",
     "NSText",
     "UIAccessibility",
     "UIAccessibilityConstants",
     "UIAccessibilityContainer",
     "UIAccessibilityElement",
     "UIAccessibilityIdentification",
+    "UIColor",
+    "UIFont",
+    "UIFontDescriptor",
     "UIGeometry",
+    "UIInterface",
     "UIResponder",
     "UIScreen",
     "UITextInput",
@@ -59,10 +64,14 @@ objc2-foundation = { version = "0.2.0", features = [
     "NSZone",
 ] }
 objc2-ui-kit = { version = "0.2.0", features = [
+    "NSAttributedString",
     "NSText",
     "UIApplication",
     "UIColor",
     "UIControl",
+    "UIFont",
+    "UIFontDescriptor",
+    "UIInterface",
     "UIScene",
     "UISceneOptions",
     "UISceneSession",

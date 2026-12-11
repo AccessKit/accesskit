@@ -20,7 +20,7 @@ use objc2::{
     runtime::{AnyClass, AnyObject, Bool, Sel},
     sel,
 };
-use objc2_foundation::{CGPoint, MainThreadMarker, NSArray, NSObject};
+use objc2_foundation::{CGPoint, MainThreadMarker, NSArray, NSAttributedString, NSObject};
 use objc2_ui_kit::{UIView, UIWindow};
 use std::{ffi::c_void, ptr::null_mut, sync::Mutex};
 
@@ -386,6 +386,11 @@ impl SubclassingAdapter {
     /// See [`Adapter::clear_text_input_view`].
     pub fn clear_text_input_view(&self) {
         self.associated.ivars().adapter.clear_text_input_view()
+    }
+
+    /// See [`Adapter::edited_attributed_text`].
+    pub fn edited_attributed_text(&self) -> Option<Retained<NSAttributedString>> {
+        self.associated.ivars().adapter.edited_attributed_text()
     }
 
     /// See [`Adapter::text_tokenizer`].

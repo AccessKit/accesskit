@@ -120,10 +120,12 @@ impl TreeChangeHandler for AdapterChangeHandler<'_> {
         let new_text = new_wrapper.text();
         if old_text != new_text {
             let id = self.node_id_map.get_or_create_java_id(new_node);
+            let new = new_text.clone().unwrap_or_default();
             self.events.push(QueuedEvent::TextChanged {
                 virtual_view_id: id,
                 old: old_text.unwrap_or_else(String::new),
-                new: new_text.clone().unwrap_or_else(String::new),
+                new_spans: new_wrapper.text_spans(&new),
+                new,
             });
         }
         if old_node.raw_text_selection() != new_node.raw_text_selection()
@@ -135,6 +137,7 @@ impl TreeChangeHandler for AdapterChangeHandler<'_> {
                     let id = self.node_id_map.get_or_create_java_id(new_node);
                     self.events.push(QueuedEvent::TextSelectionChanged {
                         virtual_view_id: id,
+                        spans: new_wrapper.text_spans(&text),
                         text,
                         start: start as jint,
                         end: end as jint,

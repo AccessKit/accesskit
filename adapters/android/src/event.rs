@@ -10,7 +10,10 @@
 
 use jni::{Env, errors::Result, jni_sig, jni_str, objects::JObject, sys::jint};
 
-use crate::util::*;
+use crate::{
+    spans::{SpanRange, new_char_sequence},
+    util::*,
+};
 
 fn new_event<'local>(
     env: &mut Env<'local>,
@@ -41,6 +44,25 @@ fn new_event<'local>(
         &[host.into(), virtual_view_id.into()],
     )?;
     Ok(event)
+}
+
+fn add_text(env: &mut Env, event: &JObject, text: &str, spans: &[SpanRange]) -> Result<()> {
+    let text_list = env
+        .call_method(
+            event,
+            jni_str!("getText"),
+            jni_sig!("()Ljava/util/List;"),
+            &[],
+        )?
+        .l()?;
+    let text = new_char_sequence(env, text, spans)?;
+    env.call_method(
+        &text_list,
+        jni_str!("add"),
+        jni_sig!("(Ljava/lang/Object;)Z"),
+        &[(&text).into()],
+    )?;
+    Ok(())
 }
 
 fn send_completed_event(env: &mut Env, host: &JObject, event: JObject) -> Result<()> {
@@ -93,6 +115,7 @@ fn send_text_changed(
     virtual_view_id: jint,
     old: String,
     new: String,
+    new_spans: &[SpanRange],
 ) -> Result<()> {
     let old_u16 = old.encode_utf16().collect::<Vec<u16>>();
     let new_u16 = new.encode_utf16().collect::<Vec<u16>>();
@@ -115,21 +138,7 @@ fn send_text_changed(
         jni_sig!("(Ljava/lang/CharSequence;)V"),
         &[(&old).into()],
     )?;
-    let text_list = env
-        .call_method(
-            &event,
-            jni_str!("getText"),
-            jni_sig!("()Ljava/util/List;"),
-            &[],
-        )?
-        .l()?;
-    let new = env.new_string(new)?;
-    env.call_method(
-        &text_list,
-        jni_str!("add"),
-        jni_sig!("(Ljava/lang/Object;)Z"),
-        &[(&new).into()],
-    )?;
+    add_text(env, &event, &new, new_spans)?;
     // Note: This algorithm, translated from code in Flutter, assumes
     // that the indices are signed.
     let first_difference = i as jint;
@@ -168,6 +177,7 @@ fn send_text_selection_changed(
     host: &JObject,
     virtual_view_id: jint,
     text: String,
+    spans: &[SpanRange],
     start: jint,
     end: jint,
 ) -> Result<()> {
@@ -178,21 +188,7 @@ fn send_text_selection_changed(
         virtual_view_id,
         EVENT_VIEW_TEXT_SELECTION_CHANGED,
     )?;
-    let text_list = env
-        .call_method(
-            &event,
-            jni_str!("getText"),
-            jni_sig!("()Ljava/util/List;"),
-            &[],
-        )?
-        .l()?;
-    let text = env.new_string(text)?;
-    env.call_method(
-        &text_list,
-        jni_str!("add"),
-        jni_sig!("(Ljava/lang/Object;)Z"),
-        &[(&text).into()],
-    )?;
+    add_text(env, &event, &text, spans)?;
     env.call_method(
         &event,
         jni_str!("setFromIndex"),
@@ -363,10 +359,12 @@ pub(crate) enum QueuedEvent {
         virtual_view_id: jint,
         old: String,
         new: String,
+        new_spans: Vec<SpanRange>,
     },
     TextSelectionChanged {
         virtual_view_id: jint,
         text: String,
+        spans: Vec<SpanRange>,
         start: jint,
         end: jint,
     },
@@ -428,16 +426,26 @@ impl QueuedEvents {
                     virtual_view_id,
                     old,
                     new,
+                    new_spans,
                 } => {
-                    send_text_changed(env, host, virtual_view_id, old, new)?;
+                    send_text_changed(env, host, virtual_view_id, old, new, &new_spans)?;
                 }
                 QueuedEvent::TextSelectionChanged {
                     virtual_view_id,
                     text,
+                    spans,
                     start,
                     end,
                 } => {
-                    send_text_selection_changed(env, host, virtual_view_id, text, start, end)?;
+                    send_text_selection_changed(
+                        env,
+                        host,
+                        virtual_view_id,
+                        text,
+                        &spans,
+                        start,
+                        end,
+                    )?;
                 }
                 QueuedEvent::TextTraversed {
                     virtual_view_id,

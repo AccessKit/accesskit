@@ -1,6 +1,7 @@
 use accesskit::{
-    Action, ActionData, ActionRequest, Affine, Node, NodeId, Point, Rect, Role, TextDirection,
-    TextPosition, TextSelection,
+    Action, ActionData, ActionRequest, Affine, Color, Node, NodeId, Point, Rect, Role,
+    TextDecoration, TextDecorationStyle, TextDirection, TextPosition, TextSelection,
+    VerticalOffset,
 };
 use std::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
@@ -249,6 +250,110 @@ fn is_hard_line_break(character: &str) -> bool {
 struct Line {
     start: usize,
     end: usize,
+}
+
+const BLACK: Color = Color {
+    red: 0,
+    green: 0,
+    blue: 0,
+    alpha: 255,
+};
+const RED: Color = Color {
+    red: 255,
+    green: 0,
+    blue: 0,
+    alpha: 255,
+};
+const BLUE: Color = Color {
+    red: 0,
+    green: 0,
+    blue: 255,
+    alpha: 255,
+};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct TextStyle {
+    bold: bool,
+    italic: bool,
+    underline: bool,
+    strikethrough: bool,
+    foreground_color: Option<Color>,
+    background_color: Option<Color>,
+    font_size: Option<f32>,
+    font_family: Option<&'static str>,
+    language: Option<&'static str>,
+    vertical_offset: Option<VerticalOffset>,
+}
+
+impl TextStyle {
+    fn of_keyword(word: &str) -> Self {
+        let mut style = Self::default();
+        match word.to_lowercase().as_str() {
+            "bold" => style.bold = true,
+            "italic" => style.italic = true,
+            "underline" => style.underline = true,
+            "strikethrough" => style.strikethrough = true,
+            "blue" => style.foreground_color = Some(BLUE),
+            "red" => style.background_color = Some(RED),
+            "big" => style.font_size = Some(32.0),
+            "monospace" => style.font_family = Some("monospace"),
+            "bonjour" => style.language = Some("fr"),
+            "subscript" => style.vertical_offset = Some(VerticalOffset::Subscript),
+            "superscript" => style.vertical_offset = Some(VerticalOffset::Superscript),
+            _ => (),
+        }
+        style
+    }
+
+    fn of_characters(text: &str, character_offsets: &[usize]) -> Vec<Self> {
+        let mut styles = vec![Self::default(); character_offsets.len() - 1];
+        for (offset, word) in text.split_word_bound_indices() {
+            let style = Self::of_keyword(word);
+            if style != Self::default() {
+                let start = character_offsets.partition_point(|start| *start < offset);
+                let end = character_offsets.partition_point(|start| *start < offset + word.len());
+                styles[start..end].fill(style);
+            }
+        }
+        styles
+    }
+
+    fn apply(&self, node: &mut Node) {
+        let decoration = TextDecoration {
+            style: TextDecorationStyle::Solid,
+            color: BLACK,
+        };
+        if self.bold {
+            node.set_font_weight(700.0);
+        }
+        if self.italic {
+            node.set_italic();
+        }
+        if self.underline {
+            node.set_underline(decoration);
+        }
+        if self.strikethrough {
+            node.set_strikethrough(decoration);
+        }
+        if let Some(color) = self.foreground_color {
+            node.set_foreground_color(color);
+        }
+        if let Some(color) = self.background_color {
+            node.set_background_color(color);
+        }
+        if let Some(size) = self.font_size {
+            node.set_font_size(size);
+        }
+        if let Some(family) = self.font_family {
+            node.set_font_family(family);
+        }
+        if let Some(language) = self.language {
+            node.set_language(language);
+        }
+        if let Some(offset) = self.vertical_offset {
+            node.set_vertical_offset(offset);
+        }
+    }
 }
 
 /// Wraps text into lines of at most `width` characters, not counting their
@@ -501,6 +606,10 @@ impl<M> TextInput<M> {
         let (mut character_offsets, characters): (Vec<usize>, Vec<&str>) =
             state.text.grapheme_indices(true).unzip();
         character_offsets.push(state.text.len());
+        let styles = match input_type {
+            InputType::Password => vec![TextStyle::default(); characters.len()],
+            _ => TextStyle::of_characters(&state.text, &character_offsets),
+        };
         let (characters, word_starts) = match input_type {
             InputType::Password => (vec![PASSWORD_MASK; characters.len()], Vec::new()),
             _ => {
@@ -526,7 +635,10 @@ impl<M> TextInput<M> {
         for (line_index, line) in lines.iter().enumerate() {
             let mut start = line.start;
             loop {
-                let end = (start + MAX_RUN_LENGTH).min(line.end);
+                let limit = (start + MAX_RUN_LENGTH).min(line.end);
+                let end = (start + 1..limit)
+                    .find(|i| styles[*i] != styles[start])
+                    .unwrap_or(limit);
                 let id = NodeId(first_text_run_id.0 + text_runs.len() as u64);
                 let mut run = TextRun::new(
                     id,
@@ -537,6 +649,7 @@ impl<M> TextInput<M> {
                     bounds,
                     line_index,
                 );
+                run.style = styles.get(start).copied().unwrap_or_default();
                 if let Some(previous) = text_runs.last_mut().filter(|_| start > line.start) {
                     previous.next_on_line = Some(id);
                     run.previous_on_line = Some(previous.id);
@@ -821,6 +934,7 @@ struct TextRun {
     bounds: Rect,
     characters: Vec<String>,
     word_starts: Vec<u8>,
+    style: TextStyle,
     previous_on_line: Option<NodeId>,
     next_on_line: Option<NodeId>,
 }
@@ -860,6 +974,7 @@ impl TextRun {
             characters: run_characters.iter().map(|c| c.to_string()).collect(),
             range,
             word_starts,
+            style: TextStyle::default(),
             previous_on_line: None,
             next_on_line: None,
         }
@@ -900,6 +1015,7 @@ impl<M> Widget<M> for TextRun {
                 .collect::<Vec<_>>(),
         );
         node.set_word_starts(self.word_starts.clone());
+        self.style.apply(&mut node);
         if let Some(previous) = self.previous_on_line {
             node.set_previous_on_line(previous);
         }
