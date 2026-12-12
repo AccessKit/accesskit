@@ -1425,7 +1425,9 @@ macro_rules! inherited_flags {
 }
 
 inherited_flags! {
-    (is_italic, set_italic)
+    (is_italic, set_italic),
+    (is_spelling_error, set_is_spelling_error),
+    (is_grammar_error, set_is_grammar_error)
 }
 
 impl<'a> NodeRef<'a> {
@@ -1441,6 +1443,8 @@ impl<'a> NodeRef<'a> {
             || self.underline() != other.underline()
             || self.text_align() != other.text_align()
             || self.vertical_offset() != other.vertical_offset()
+            || self.is_spelling_error() != other.is_spelling_error()
+            || self.is_grammar_error() != other.is_grammar_error()
         // TODO: more attributes
     }
 
@@ -3010,6 +3014,58 @@ mod tests {
         assert_eq!(range.start().forward_to_word_start(), range.end());
         assert_eq!(pos.backward_to_word_start(), range.start());
         assert_eq!(range.end().backward_to_word_start(), range.start());
+    }
+
+    fn formatted_text_tree() -> crate::Tree {
+        use accesskit::{Node, TreeId, TreeInfo, TreeUpdate};
+
+        let update = TreeUpdate {
+            nodes: vec![
+                (NodeId(0), {
+                    let mut node = Node::new(Role::Window);
+                    node.set_children(vec![NodeId(1)]);
+                    node
+                }),
+                (NodeId(1), {
+                    let mut node = Node::new(Role::TextInput);
+                    node.set_children(vec![NodeId(2), NodeId(3)]);
+                    node
+                }),
+                (NodeId(2), {
+                    let mut node = Node::new(Role::TextRun);
+                    node.set_value("ab ");
+                    node.set_character_lengths([1, 1, 1]);
+                    node.set_next_on_line(NodeId(3));
+                    node
+                }),
+                (NodeId(3), {
+                    let mut node = Node::new(Role::TextRun);
+                    node.set_value("cd");
+                    node.set_character_lengths([1, 1]);
+                    node.set_language("fr");
+                    node.set_is_spelling_error();
+                    node.set_previous_on_line(NodeId(2));
+                    node
+                }),
+            ],
+            tree: Some(TreeInfo::new(NodeId(0))),
+            tree_id: TreeId::ROOT,
+            focus: NodeId(1),
+        };
+
+        crate::Tree::new(update, true)
+    }
+
+    #[test]
+    fn format_boundaries_are_exposed_on_text_input() {
+        let tree = formatted_text_tree();
+        let state = tree.state();
+        let node = state.node_by_id(nid(NodeId(1))).unwrap();
+        let range = node.document_range();
+        let next = range.start().forward_to_format_start();
+        assert_eq!(next.inner.node.id(), nid(NodeId(3)));
+        assert!(next.is_format_start());
+        assert_eq!(range.end().backward_to_format_start(), next);
     }
 
     fn password_tree(
