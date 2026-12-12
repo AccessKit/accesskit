@@ -24,6 +24,13 @@
     * accesskit bumped from 0.17.0 to 0.17.1
     * accesskit_consumer bumped from 0.25.0 to 0.26.0
 
+## [0.22.0](https://github.com/AccessKit/accesskit/compare/accesskit_atspi_common-v0.21.2...accesskit_atspi_common-v0.22.0) (2026-12-11)
+
+
+### Features
+
+* Implement the Text property of AT-SPI Value interface ([#891](https://github.com/AccessKit/accesskit/issues/891)) ([f0a9cb9](https://github.com/AccessKit/accesskit/commit/f0a9cb92e8fe231290b17254b396390d258f1082))
+
 ## [0.21.2](https://github.com/AccessKit/accesskit/compare/accesskit_atspi_common-v0.21.1...accesskit_atspi_common-v0.21.2) (2026-12-06)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/AccessKit/accesskit/compare/accesskit_ios-v0.3.0...accesskit_ios-v0.4.0) (2026-12-11)
+
+
+### Features
+
+* Expose text attributes on mobile ([#894](https://github.com/AccessKit/accesskit/issues/894)) ([f01bd07](https://github.com/AccessKit/accesskit/commit/f01bd07c9155eb85a1f2191af244ef32a2f5ffb4))
+
 ## [0.3.0](https://github.com/AccessKit/accesskit/compare/accesskit_ios-v0.2.2...accesskit_ios-v0.3.0) (2026-12-06)
 
 
