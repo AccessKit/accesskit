@@ -7,7 +7,7 @@
 
 use accesskit::{Action, ActionData, ActionRequest, ScrollHint, VerticalOffset};
 use accesskit_consumer::{
-    NodeRef, TextPosition as Position, TextRange as Range, Tree, TreeState,
+    NodeRef, TextPosition as Position, TextRange as Range, TextRangePropertyValue, Tree, TreeState,
     WeakTextRange as WeakRange,
 };
 use std::sync::{Arc, RwLock, Weak};
@@ -483,6 +483,24 @@ impl ITextRangeProvider_Impl for PlatformRange_Impl {
                     .map(|o| o == VerticalOffset::Superscript),
             )
             .into()),
+            UIA_AnnotationTypesAttributeId => {
+                let (spelling, grammar) =
+                    match (range.is_spelling_error(), range.is_grammar_error()) {
+                        (
+                            TextRangePropertyValue::Single(spelling),
+                            TextRangePropertyValue::Single(grammar),
+                        ) => (spelling, grammar),
+                        _ => return Ok(Variant::from(TextRangePropertyValue::<bool>::Mixed).into()),
+                    };
+                let mut types = Vec::new();
+                if spelling {
+                    types.push(AnnotationType_SpellingError.0);
+                }
+                if grammar {
+                    types.push(AnnotationType_GrammarError.0);
+                }
+                Ok(Variant::from(types).into())
+            }
             // TODO: implement more attributes
             _ => {
                 let value = unsafe { UiaGetReservedNotSupportedValue() }.unwrap();

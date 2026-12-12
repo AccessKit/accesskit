@@ -75,6 +75,22 @@ impl AttributeValue for Underline {
     }
 }
 
+#[derive(PartialEq)]
+enum Invalid {
+    Spelling,
+    Grammar,
+}
+
+impl AttributeValue for Invalid {
+    fn to_attribute_string(&self) -> String {
+        match self {
+            Self::Spelling => "spelling",
+            Self::Grammar => "grammar",
+        }
+        .into()
+    }
+}
+
 fn style(node: &NodeRef) -> Option<Italic> {
     node.is_italic().then_some(Italic)
 }
@@ -88,6 +104,16 @@ fn underline(node: &NodeRef) -> Option<Underline> {
         TextDecorationStyle::Double => Underline::Double,
         _ => Underline::Single,
     })
+}
+
+fn invalid(node: &NodeRef) -> Option<Invalid> {
+    if node.is_spelling_error() {
+        Some(Invalid::Spelling)
+    } else if node.is_grammar_error() {
+        Some(Invalid::Grammar)
+    } else {
+        None
+    }
 }
 
 macro_rules! text_attributes {
@@ -134,7 +160,8 @@ text_attributes! {
     ("bg-color", NodeRef::background_color),
     ("fg-color", NodeRef::foreground_color),
     ("language", NodeRef::language),
-    ("justification", NodeRef::text_align)
+    ("justification", NodeRef::text_align),
+    ("invalid", invalid)
 }
 
 pub(crate) fn changed_children_differ_from_neighbors(

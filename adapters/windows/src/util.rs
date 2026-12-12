@@ -300,6 +300,16 @@ impl From<Vec<IUnknown>> for Variant {
     }
 }
 
+impl From<Vec<i32>> for Variant {
+    fn from(value: Vec<i32>) -> Self {
+        if value.is_empty() {
+            Variant::empty()
+        } else {
+            Self(unsafe { InitVariantFromInt32Array(&value) }.unwrap())
+        }
+    }
+}
+
 fn safe_array_from_primitive_slice<T>(vt: VARENUM, slice: &[T]) -> *mut SAFEARRAY {
     let sa = unsafe { SafeArrayCreateVector(VARENUM(vt.0), 0, slice.len().try_into().unwrap()) };
     if sa.is_null() {

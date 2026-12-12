@@ -283,6 +283,8 @@ struct TextStyle {
     font_family: Option<&'static str>,
     language: Option<&'static str>,
     vertical_offset: Option<VerticalOffset>,
+    spelling_error: bool,
+    grammar_error: bool,
 }
 
 impl TextStyle {
@@ -300,6 +302,8 @@ impl TextStyle {
             "bonjour" => style.language = Some("fr"),
             "subscript" => style.vertical_offset = Some(VerticalOffset::Subscript),
             "superscript" => style.vertical_offset = Some(VerticalOffset::Superscript),
+            "spelling" => style.spelling_error = true,
+            "grammar" => style.grammar_error = true,
             _ => (),
         }
         style
@@ -352,6 +356,12 @@ impl TextStyle {
         }
         if let Some(offset) = self.vertical_offset {
             node.set_vertical_offset(offset);
+        }
+        if self.spelling_error {
+            node.set_is_spelling_error();
+        }
+        if self.grammar_error {
+            node.set_is_grammar_error();
         }
     }
 }
