@@ -931,6 +931,12 @@ declare_class!(
                                     to_color_attribute(deco.color)
                                 );
                             }
+                            if node.is_spelling_error() {
+                                attrs.insert_id(
+                                    unsafe { NSAccessibilityMarkedMisspelledTextAttribute },
+                                    Id::into_super(Id::into_super(Id::into_super(NSNumber::new_bool(true))))
+                                );
+                            }
                             if let Some(language) = node.language() {
                                 attrs.insert_id(
                                     unsafe { NSAccessibilityLanguageTextAttribute },

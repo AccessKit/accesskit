@@ -15,6 +15,9 @@ use jni::{Env, errors::Result, jni_sig, jni_str, objects::JObject, sys::jint};
 const TYPEFACE_BOLD: jint = 1;
 const TYPEFACE_ITALIC: jint = 2;
 
+const SUGGESTION_FLAG_MISSPELLED: jint = 0x2;
+const SUGGESTION_FLAG_GRAMMAR_ERROR: jint = 0x8;
+
 const SPAN_FLAGS: jint = 0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -29,6 +32,7 @@ pub(crate) enum Span<S = String> {
     BackgroundColor(jint),
     Typeface(S),
     Locale(S),
+    Suggestion(jint),
 }
 
 impl Span<&str> {
@@ -44,6 +48,7 @@ impl Span<&str> {
             Self::BackgroundColor(color) => Span::BackgroundColor(color),
             Self::Typeface(family) => Span::Typeface(family.into()),
             Self::Locale(language) => Span::Locale(language.into()),
+            Self::Suggestion(flags) => Span::Suggestion(flags),
         }
     }
 }
@@ -96,6 +101,12 @@ fn add_node_spans<'a>(node: &NodeRef<'a>, spans: &mut Vec<Span<&'a str>>) {
     }
     if let Some(language) = node.language().filter(|language| !language.is_empty()) {
         spans.push(Span::Locale(language));
+    }
+    if node.is_spelling_error() {
+        spans.push(Span::Suggestion(SUGGESTION_FLAG_MISSPELLED));
+    }
+    if node.is_grammar_error() {
+        spans.push(Span::Suggestion(SUGGESTION_FLAG_GRAMMAR_ERROR));
     }
 }
 
@@ -198,6 +209,23 @@ fn new_span<'local>(env: &mut Env<'local>, span: &Span) -> Result<JObject<'local
                 jni_str!("android/text/style/LocaleSpan"),
                 jni_sig!("(Ljava/util/Locale;)V"),
                 &[(&locale).into()],
+            )
+        }
+        Span::Suggestion(flags) => {
+            let locale = env
+                .call_static_method(
+                    jni_str!("java/util/Locale"),
+                    jni_str!("getDefault"),
+                    jni_sig!("()Ljava/util/Locale;"),
+                    &[],
+                )?
+                .l()?;
+            let suggestions =
+                env.new_object_array(0, jni_str!("java/lang/String"), JObject::null())?;
+            env.new_object(
+                jni_str!("android/text/style/SuggestionSpan"),
+                jni_sig!("(Ljava/util/Locale;[Ljava/lang/String;I)V"),
+                &[(&locale).into(), (&suggestions).into(), (*flags).into()],
             )
         }
     }
@@ -408,6 +436,49 @@ mod tests {
                     },
                 ],
                 3,
+            ),
+        );
+    }
+
+    #[test]
+    fn spelling_and_grammar_errors() {
+        let tree = tree(
+            vec![
+                {
+                    let mut run = text_run("speling ");
+                    run.set_is_spelling_error();
+                    run
+                },
+                {
+                    let mut run = text_run("and ");
+                    run.set_is_spelling_error();
+                    run.set_is_grammar_error();
+                    run
+                },
+                {
+                    let mut run = text_run("grammar");
+                    run.set_is_grammar_error();
+                    run
+                },
+            ],
+            |_| (),
+        );
+        assert_spans(
+            &tree,
+            (
+                vec![
+                    SpanRange {
+                        span: Span::Suggestion(SUGGESTION_FLAG_MISSPELLED),
+                        start: 0,
+                        end: 12,
+                    },
+                    SpanRange {
+                        span: Span::Suggestion(SUGGESTION_FLAG_GRAMMAR_ERROR),
+                        start: 8,
+                        end: 19,
+                    },
+                ],
+                19,
             ),
         );
     }
