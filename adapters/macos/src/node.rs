@@ -301,9 +301,9 @@ pub(crate) fn can_be_focused(node: &NodeRef) -> bool {
 
 #[derive(PartialEq)]
 pub(crate) enum Value {
-    Bool(bool),
     Number(f64),
     String(String),
+    Toggled(Toggled),
 }
 
 pub(crate) struct NodeWrapper<'a>(pub(crate) &'a NodeRef<'a>);
@@ -343,12 +343,12 @@ impl NodeWrapper<'_> {
 
     pub(crate) fn value(&self) -> Option<Value> {
         if let Some(toggled) = self.0.toggled() {
-            return Some(Value::Bool(toggled != Toggled::False));
+            return Some(Value::Toggled(toggled));
         }
         if self.0.role() == Role::Tab {
             // On Mac, tabs are exposed as radio buttons, and are treated as checkable.
             // Also, `Node::is_selected` is mapped to checked via `accessibilityValue`.
-            return Some(Value::Bool(self.0.is_selected().unwrap_or(false)));
+            return Some(Value::Toggled(self.0.is_selected().unwrap_or(false).into()));
         }
         if label_is_exposed_in_value(self.0.role()) {
             if let Some(label) = self.0.label() {
@@ -563,8 +563,13 @@ declare_class!(
             self.resolve(|node| {
                 let wrapper = NodeWrapper(node);
                 wrapper.value().map(|value| match value {
-                    Value::Bool(value) => {
-                        Id::into_super(Id::into_super(NSNumber::new_bool(value)))
+                    Value::Toggled(toggled) => {
+                        let value = match toggled {
+                            Toggled::False => 0,
+                            Toggled::True => 1,
+                            Toggled::Mixed => 2,
+                        };
+                        Id::into_super(Id::into_super(NSNumber::new_i32(value)))
                     }
                     Value::Number(value) => {
                         Id::into_super(Id::into_super(NSNumber::new_f64(value)))

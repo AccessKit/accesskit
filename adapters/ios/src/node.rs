@@ -39,16 +39,17 @@ use crate::{
 
 #[derive(Debug, PartialEq)]
 enum Value {
-    Bool(bool),
     Number(f64),
     String(String),
+    Toggled(Toggled),
 }
 
 impl From<Value> for String {
     fn from(value: Value) -> Self {
         match value {
-            Value::Bool(true) => "1".into(),
-            Value::Bool(false) => "0".into(),
+            Value::Toggled(Toggled::False) => "0".into(),
+            Value::Toggled(Toggled::True) => "1".into(),
+            Value::Toggled(Toggled::Mixed) => "2".into(),
             Value::Number(n) => n.to_string(),
             Value::String(s) => s,
         }
@@ -93,7 +94,7 @@ impl NodeWrapper<'_> {
 
     fn value(&self) -> Option<Value> {
         if let Some(toggled) = self.0.toggled() {
-            return Some(Value::Bool(toggled != Toggled::False));
+            return Some(Value::Toggled(toggled));
         }
         if self.0.label_comes_from_value() {
             return None;
@@ -676,21 +677,21 @@ mod tests {
     fn value_toggled_true() {
         let mut node = Node::new(Role::CheckBox);
         node.set_toggled(Toggled::True);
-        assert_eq!(wrapper_value(&node), Some(Value::Bool(true)));
+        assert_eq!(wrapper_value(&node), Some(Value::Toggled(Toggled::True)));
     }
 
     #[test]
     fn value_toggled_false() {
         let mut node = Node::new(Role::CheckBox);
         node.set_toggled(Toggled::False);
-        assert_eq!(wrapper_value(&node), Some(Value::Bool(false)));
+        assert_eq!(wrapper_value(&node), Some(Value::Toggled(Toggled::False)));
     }
 
     #[test]
     fn value_toggled_mixed() {
         let mut node = Node::new(Role::CheckBox);
         node.set_toggled(Toggled::Mixed);
-        assert_eq!(wrapper_value(&node), Some(Value::Bool(true)));
+        assert_eq!(wrapper_value(&node), Some(Value::Toggled(Toggled::Mixed)));
     }
 
     #[test]
@@ -720,7 +721,7 @@ mod tests {
         node.set_toggled(Toggled::True);
         node.set_value("ignored");
         node.set_numeric_value(99.0);
-        assert_eq!(wrapper_value(&node), Some(Value::Bool(true)));
+        assert_eq!(wrapper_value(&node), Some(Value::Toggled(Toggled::True)));
     }
 
     #[test]
@@ -740,13 +741,18 @@ mod tests {
     // ---- String::from(Value) ----
 
     #[test]
-    fn rendered_value_bool_true_is_one() {
-        assert_eq!(String::from(Value::Bool(true)), "1");
+    fn rendered_value_toggled_true_is_one() {
+        assert_eq!(String::from(Value::Toggled(Toggled::True)), "1");
     }
 
     #[test]
-    fn rendered_value_bool_false_is_zero() {
-        assert_eq!(String::from(Value::Bool(false)), "0");
+    fn rendered_value_toggled_false_is_zero() {
+        assert_eq!(String::from(Value::Toggled(Toggled::False)), "0");
+    }
+
+    #[test]
+    fn rendered_value_toggled_mixed_is_two() {
+        assert_eq!(String::from(Value::Toggled(Toggled::Mixed)), "2");
     }
 
     #[test]

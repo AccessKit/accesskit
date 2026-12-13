@@ -269,10 +269,10 @@ impl TreeChangeHandler for EventGenerator {
         }
         let new_value = new_wrapper.value();
         if old_wrapper.value() != new_value {
-            if !new_node.is_focused() && new_value.is_some_and(|v| matches!(v, Value::Bool(_))) {
-                // Bool value changed event for the focused node must come last
+            if !new_node.is_focused() && new_value.is_some_and(|v| matches!(v, Value::Toggled(_))) {
+                // Toggled value changed event for the focused node must come last
                 // in order for VoiceOver to announce it. Otherwise, if we raise
-                // bool value changed events for other nodes after this one, VoiceOver
+                // toggled value changed events for other nodes after this one, VoiceOver
                 // will announce them instead.
                 self.events.insert(
                     0,
