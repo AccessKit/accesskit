@@ -1464,7 +1464,7 @@ impl<'a> NodeRef<'a> {
             && has_distinct_items(self.text_runs().flat_map(|node| node.characters()))
     }
 
-    fn following_text_runs(
+    pub fn following_text_runs(
         &self,
         root_node: &NodeRef,
     ) -> impl DoubleEndedIterator<Item = NodeRef<'a>> + use<'a> {
@@ -1472,7 +1472,7 @@ impl<'a> NodeRef<'a> {
         self.following_filtered_siblings(move |node| text_node_filter(id, node))
     }
 
-    fn preceding_text_runs(
+    pub fn preceding_text_runs(
         &self,
         root_node: &NodeRef,
     ) -> impl DoubleEndedIterator<Item = NodeRef<'a>> + use<'a> {
