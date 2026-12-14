@@ -813,6 +813,13 @@ impl Event {
                         detail2: length,
                         data: Some(EventData::String(content)),
                     },
+                    ObjectEvent::TextAttributesChanged => Self {
+                        kind: "object:text-attributes-changed".into(),
+                        source,
+                        detail1: 0,
+                        detail2: 0,
+                        data: None,
+                    },
                     ObjectEvent::TextSelectionChanged => Self {
                         kind: "object:text-selection-changed".into(),
                         source,

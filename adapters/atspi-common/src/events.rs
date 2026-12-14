@@ -53,6 +53,7 @@ pub enum ObjectEvent {
     PropertyChanged(Property),
     SelectionChanged,
     StateChanged(State, bool),
+    TextAttributesChanged,
     TextInserted {
         start_index: i32,
         length: i32,

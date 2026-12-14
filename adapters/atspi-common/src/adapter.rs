@@ -13,6 +13,7 @@ use crate::{
     context::{ActionHandlerNoMut, ActionHandlerWrapper, AppContext, Context},
     filters::filter,
     node::{NodeIdOrRoot, NodeWrapper, PlatformNode, PlatformRoot},
+    text_attributes::{changed_children_differ_from_neighbors, text_attributes_differ},
     util::WindowBounds,
 };
 use accesskit::{ActionHandler, Role, TreeUpdate};
@@ -32,6 +33,7 @@ struct AdapterChangeHandler<'a> {
     added_nodes: HashSet<FullNodeId>,
     removed_nodes: HashSet<FullNodeId>,
     checked_text_change: HashSet<FullNodeId>,
+    text_attributes_changed: HashSet<FullNodeId>,
     selection_changed: HashSet<FullNodeId>,
 }
 
@@ -42,6 +44,7 @@ impl<'a> AdapterChangeHandler<'a> {
             added_nodes: HashSet::new(),
             removed_nodes: HashSet::new(),
             checked_text_change: HashSet::new(),
+            text_attributes_changed: HashSet::new(),
             selection_changed: HashSet::new(),
         }
     }
@@ -194,6 +197,37 @@ impl<'a> AdapterChangeHandler<'a> {
         }
     }
 
+    fn emit_text_attributes_change_if_needed(&mut self, old_node: &NodeRef, new_node: &NodeRef) {
+        let (old_root, new_root) = if new_node.supports_text_ranges() {
+            (*old_node, *new_node)
+        } else if let Role::TextRun | Role::GenericContainer = new_node.role() {
+            match (
+                old_node.filtered_parent(&filter),
+                new_node.filtered_parent(&filter),
+            ) {
+                (Some(old_parent), Some(new_parent)) => (old_parent, new_parent),
+                _ => return,
+            }
+        } else {
+            return;
+        };
+        if !old_root.supports_text_ranges()
+            || !new_root.supports_text_ranges()
+            || self.text_attributes_changed.contains(&new_root.id())
+        {
+            return;
+        }
+        if text_attributes_differ(old_node, new_node)
+            || (old_node.data().children() != new_node.data().children()
+                && (changed_children_differ_from_neighbors(new_node, old_node, &new_root)
+                    || changed_children_differ_from_neighbors(old_node, new_node, &old_root)))
+        {
+            self.text_attributes_changed.insert(new_root.id());
+            self.adapter
+                .emit_object_event(new_root.id(), ObjectEvent::TextAttributesChanged);
+        }
+    }
+
     fn emit_text_selection_change(&self, old_node: Option<&NodeRef>, new_node: &NodeRef) {
         if !new_node.supports_text_ranges() {
             return;
@@ -286,6 +320,7 @@ impl TreeChangeHandler for AdapterChangeHandler<'_> {
 
     fn node_updated(&mut self, old_node: &NodeRef, new_node: &NodeRef) {
         self.emit_text_change_if_needed(old_node, new_node);
+        self.emit_text_attributes_change_if_needed(old_node, new_node);
         let filter_old = filter(old_node);
         let filter_new = filter(new_node);
         if filter_new != filter_old {
@@ -620,7 +655,10 @@ impl Drop for Adapter {
 #[cfg(test)]
 mod tests {
     use super::Adapter;
-    use crate::{AdapterCallback, AppContext, CacheEvent, Event, InterfaceSet, WindowBounds};
+    use crate::{
+        AdapterCallback, AppContext, CacheEvent, Event, InterfaceSet, NodeIdOrRoot, ObjectEvent,
+        WindowBounds,
+    };
     use accesskit::{
         ActionHandler, ActionRequest, Node, NodeId, Role, TreeId, TreeInfo, TreeUpdate,
     };
@@ -631,6 +669,7 @@ mod tests {
     enum CacheOp {
         Added(FullNodeId),
         Removed(FullNodeId),
+        TextAttributesChanged(NodeIdOrRoot),
     }
 
     struct CapturingCallback {
@@ -645,6 +684,10 @@ mod tests {
             match event {
                 Event::Cache(CacheEvent::Added(id)) => ops.push(CacheOp::Added(id)),
                 Event::Cache(CacheEvent::Removed(id)) => ops.push(CacheOp::Removed(id)),
+                Event::Object {
+                    target,
+                    event: ObjectEvent::TextAttributesChanged,
+                } => ops.push(CacheOp::TextAttributesChanged(target)),
                 _ => {}
             }
         }
@@ -820,5 +863,144 @@ mod tests {
         let ops = ops.lock().unwrap();
         assert_eq!(ops.len(), 1);
         assert!(matches!(ops[0], CacheOp::Removed(_)));
+    }
+
+    fn text_run(text: &str) -> Node {
+        let mut node = Node::new(Role::TextRun);
+        node.set_value(text);
+        node.set_character_lengths(vec![1; text.len()]);
+        node
+    }
+
+    fn italic_text_run(text: &str) -> Node {
+        let mut node = text_run(text);
+        node.set_italic();
+        node
+    }
+
+    fn text_input_tree(role: Role, runs: Vec<(NodeId, Node)>) -> TreeUpdate {
+        let run_ids = runs.iter().map(|(id, _)| *id).collect::<Vec<_>>();
+        let mut nodes = vec![
+            (NodeId(0), with_children(Role::Window, &[NodeId(1)])),
+            (NodeId(1), with_children(role, &run_ids)),
+        ];
+        nodes.extend(runs);
+        TreeUpdate {
+            nodes,
+            tree: Some(TreeInfo::new(NodeId(0))),
+            tree_id: TreeId::ROOT,
+            focus: NodeId(1),
+        }
+    }
+
+    fn text_attributes_changed_count(ops: &Arc<Mutex<Vec<CacheOp>>>) -> usize {
+        ops.lock()
+            .unwrap()
+            .iter()
+            .filter(|op| matches!(op, CacheOp::TextAttributesChanged(NodeIdOrRoot::Node(_))))
+            .count()
+    }
+
+    #[test]
+    fn formatting_run_emits_text_attributes_changed() {
+        let (mut adapter, ops) = build(text_input_tree(
+            Role::TextInput,
+            vec![(NodeId(2), text_run("word"))],
+        ));
+        ops.lock().unwrap().clear();
+        adapter.update(update(vec![(NodeId(2), italic_text_run("word"))]));
+        assert_eq!(text_attributes_changed_count(&ops), 1);
+    }
+
+    #[test]
+    fn splitting_run_emits_text_attributes_changed() {
+        let (mut adapter, ops) = build(text_input_tree(
+            Role::TextInput,
+            vec![(NodeId(2), text_run("a word b"))],
+        ));
+        ops.lock().unwrap().clear();
+        adapter.update(update(vec![
+            (
+                NodeId(1),
+                with_children(Role::TextInput, &[NodeId(2), NodeId(3), NodeId(4)]),
+            ),
+            (NodeId(2), text_run("a ")),
+            (NodeId(3), italic_text_run("word")),
+            (NodeId(4), text_run(" b")),
+        ]));
+        assert_eq!(text_attributes_changed_count(&ops), 1);
+    }
+
+    #[test]
+    fn changing_text_root_attribute_emits_text_attributes_changed() {
+        let (mut adapter, ops) = build(text_input_tree(
+            Role::TextInput,
+            vec![(NodeId(2), text_run("bonjour"))],
+        ));
+        ops.lock().unwrap().clear();
+        let mut text_input = with_children(Role::TextInput, &[NodeId(2)]);
+        text_input.set_language("fr");
+        adapter.update(update(vec![(NodeId(1), text_input)]));
+        assert_eq!(text_attributes_changed_count(&ops), 1);
+    }
+
+    #[test]
+    fn merging_runs_emits_text_attributes_changed() {
+        let (mut adapter, ops) = build(text_input_tree(
+            Role::TextInput,
+            vec![
+                (NodeId(2), text_run("a ")),
+                (NodeId(3), italic_text_run("word")),
+                (NodeId(4), text_run(" b")),
+            ],
+        ));
+        ops.lock().unwrap().clear();
+        adapter.update(update(vec![
+            (NodeId(1), with_children(Role::TextInput, &[NodeId(2)])),
+            (NodeId(2), text_run("a word b")),
+        ]));
+        assert_eq!(text_attributes_changed_count(&ops), 1);
+    }
+
+    #[test]
+    fn replacing_run_in_inline_container_emits_text_attributes_changed() {
+        let mut tree = text_input_tree(
+            Role::TextInput,
+            vec![
+                (NodeId(2), text_run("a ")),
+                (
+                    NodeId(3),
+                    with_children(Role::GenericContainer, &[NodeId(4)]),
+                ),
+            ],
+        );
+        tree.nodes.push((NodeId(4), text_run("word")));
+        let (mut adapter, ops) = build(tree);
+        ops.lock().unwrap().clear();
+        adapter.update(update(vec![
+            (
+                NodeId(3),
+                with_children(Role::GenericContainer, &[NodeId(5)]),
+            ),
+            (NodeId(5), italic_text_run("word")),
+        ]));
+        assert_eq!(text_attributes_changed_count(&ops), 1);
+    }
+
+    #[test]
+    fn typing_does_not_emit_text_attributes_changed() {
+        let (mut adapter, ops) = build(text_input_tree(
+            Role::TextInput,
+            vec![(NodeId(2), text_run("word"))],
+        ));
+        adapter.update(update(vec![(NodeId(2), text_run("word "))]));
+        adapter.update(update(vec![
+            (
+                NodeId(1),
+                with_children(Role::TextInput, &[NodeId(2), NodeId(3)]),
+            ),
+            (NodeId(3), text_run("more")),
+        ]));
+        assert_eq!(text_attributes_changed_count(&ops), 0);
     }
 }

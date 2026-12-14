@@ -5,75 +5,169 @@
 
 use accesskit::{Color, TextAlign, TextDecorationStyle};
 use accesskit_consumer::NodeRef;
-use phf::phf_map;
+use std::collections::HashMap;
 
-fn color_to_string(color: Color) -> String {
-    format!("{},{},{}", color.red, color.green, color.blue)
+trait AttributeValue {
+    fn to_attribute_string(&self) -> String;
 }
 
-fn family_name(node: &NodeRef) -> Option<String> {
-    node.font_family().map(String::from)
+impl AttributeValue for &str {
+    fn to_attribute_string(&self) -> String {
+        (*self).into()
+    }
 }
 
-fn size(node: &NodeRef) -> Option<String> {
-    node.font_size().map(|value| value.to_string())
+impl AttributeValue for f32 {
+    fn to_attribute_string(&self) -> String {
+        self.to_string()
+    }
 }
 
-fn weight(node: &NodeRef) -> Option<String> {
-    node.font_weight().map(|value| value.to_string())
+impl AttributeValue for Color {
+    fn to_attribute_string(&self) -> String {
+        format!("{},{},{}", self.red, self.green, self.blue)
+    }
 }
 
-fn style(node: &NodeRef) -> Option<String> {
-    node.is_italic().then(|| "italic".into())
-}
-
-fn strikethrough(node: &NodeRef) -> Option<String> {
-    node.strikethrough().map(|_| "true".into())
-}
-
-fn underline(node: &NodeRef) -> Option<String> {
-    node.underline().map(|deco| {
-        match deco.style {
-            TextDecorationStyle::Double => "double",
-            _ => "single",
+impl AttributeValue for TextAlign {
+    fn to_attribute_string(&self) -> String {
+        match self {
+            Self::Left => "left",
+            Self::Center => "center",
+            Self::Right => "right",
+            Self::Justify => "fill",
         }
         .into()
+    }
+}
+
+#[derive(PartialEq)]
+struct Italic;
+
+impl AttributeValue for Italic {
+    fn to_attribute_string(&self) -> String {
+        "italic".into()
+    }
+}
+
+#[derive(PartialEq)]
+struct Strikethrough;
+
+impl AttributeValue for Strikethrough {
+    fn to_attribute_string(&self) -> String {
+        "true".into()
+    }
+}
+
+#[derive(PartialEq)]
+enum Underline {
+    Single,
+    Double,
+}
+
+impl AttributeValue for Underline {
+    fn to_attribute_string(&self) -> String {
+        match self {
+            Self::Single => "single",
+            Self::Double => "double",
+        }
+        .into()
+    }
+}
+
+fn style(node: &NodeRef) -> Option<Italic> {
+    node.is_italic().then_some(Italic)
+}
+
+fn strikethrough(node: &NodeRef) -> Option<Strikethrough> {
+    node.strikethrough().map(|_| Strikethrough)
+}
+
+fn underline(node: &NodeRef) -> Option<Underline> {
+    node.underline().map(|underline| match underline.style {
+        TextDecorationStyle::Double => Underline::Double,
+        _ => Underline::Single,
     })
 }
 
-fn bg_color(node: &NodeRef) -> Option<String> {
-    node.background_color().map(color_to_string)
-}
-
-fn fg_color(node: &NodeRef) -> Option<String> {
-    node.foreground_color().map(color_to_string)
-}
-
-fn language(node: &NodeRef) -> Option<String> {
-    node.language().map(String::from)
-}
-
-fn justification(node: &NodeRef) -> Option<String> {
-    node.text_align().map(|align| {
-        match align {
-            TextAlign::Left => "left",
-            TextAlign::Center => "center",
-            TextAlign::Right => "right",
-            TextAlign::Justify => "fill",
+macro_rules! text_attributes {
+    ($(($name:literal, $getter:path)),+) => {
+        pub(crate) fn text_attribute(node: &NodeRef, name: &str) -> Option<String> {
+            match name {
+                $($name => $getter(node).map(|value| value.to_attribute_string()),)+
+                _ => None,
+            }
         }
-        .into()
-    })
+
+        pub(crate) fn text_attributes(
+            node: &NodeRef,
+            defaults: Option<&NodeRef>,
+        ) -> HashMap<&'static str, String> {
+            let mut result = HashMap::new();
+            $({
+                let value = $getter(node);
+                if defaults.is_none_or(|defaults| $getter(defaults) != value) {
+                    if let Some(value) = value {
+                        result.insert($name, value.to_attribute_string());
+                    }
+                }
+            })+
+            result
+        }
+
+        pub(crate) fn text_attributes_differ(old_node: &NodeRef, new_node: &NodeRef) -> bool {
+            $(if $getter(old_node) != $getter(new_node) {
+                return true;
+            })+
+            false
+        }
+    };
 }
 
-pub(crate) const ATTRIBUTE_GETTERS: phf::Map<&'static str, fn(&NodeRef) -> Option<String>> = phf_map! {
-    "family-name" => family_name,
-    "size" => size,
-    "weight" => weight,
-    "style" => style,
-    "strikethrough" => strikethrough,
-    "underline" => underline,
-    "bg-color" => bg_color,
-    "fg-color" => fg_color,
-    "language" => language,
-    "justification" => justification,
-};
+text_attributes! {
+    ("family-name", NodeRef::font_family),
+    ("size", NodeRef::font_size),
+    ("weight", NodeRef::font_weight),
+    ("style", style),
+    ("strikethrough", strikethrough),
+    ("underline", underline),
+    ("bg-color", NodeRef::background_color),
+    ("fg-color", NodeRef::foreground_color),
+    ("language", NodeRef::language),
+    ("justification", NodeRef::text_align)
+}
+
+pub(crate) fn changed_children_differ_from_neighbors(
+    parent: &NodeRef,
+    other_parent: &NodeRef,
+    text_root: &NodeRef,
+) -> bool {
+    let child_ids = parent.data().children();
+    let other_child_ids = other_parent.data().children();
+    let common_prefix_len = child_ids
+        .iter()
+        .zip(other_child_ids)
+        .take_while(|(id, other_id)| id == other_id)
+        .count();
+    let common_suffix_len = child_ids[common_prefix_len..]
+        .iter()
+        .rev()
+        .zip(other_child_ids[common_prefix_len..].iter().rev())
+        .take_while(|(id, other_id)| id == other_id)
+        .count();
+    parent
+        .child_ids()
+        .skip(common_prefix_len)
+        .take(child_ids.len() - common_prefix_len - common_suffix_len)
+        .filter_map(|id| parent.tree_state.node_by_id(id))
+        .any(|child| {
+            child
+                .preceding_text_runs(text_root)
+                .next()
+                .is_some_and(|neighbor| text_attributes_differ(&child, &neighbor))
+                || child
+                    .following_text_runs(text_root)
+                    .next()
+                    .is_some_and(|neighbor| text_attributes_differ(&child, &neighbor))
+        })
+}
