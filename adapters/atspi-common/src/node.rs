@@ -28,7 +28,7 @@ use crate::{
     adapter::Adapter,
     context::{AppContext, Context},
     filters::filter,
-    text_attributes::ATTRIBUTE_GETTERS,
+    text_attributes::{text_attribute, text_attributes},
     util::*,
 };
 
@@ -1491,10 +1491,7 @@ impl PlatformNode {
     pub fn text_attribute_value(&self, offset: i32, attribute_name: &str) -> Result<String> {
         self.resolve_for_text(|node| {
             let pos = text_position_from_offset(&node, offset).ok_or(Error::IndexOutOfRange)?;
-            Ok(ATTRIBUTE_GETTERS
-                .get(attribute_name)
-                .and_then(|getter| (*getter)(pos.inner_node()))
-                .unwrap_or_default())
+            Ok(text_attribute(pos.inner_node(), attribute_name).unwrap_or_default())
         })
     }
 
@@ -1506,15 +1503,7 @@ impl PlatformNode {
     }
 
     pub fn default_text_attributes(&self) -> Result<HashMap<&'static str, String>> {
-        self.resolve_for_text(|node| {
-            let mut result = HashMap::with_capacity(ATTRIBUTE_GETTERS.len());
-            for (name, getter) in ATTRIBUTE_GETTERS.entries() {
-                if let Some(value) = (*getter)(&node) {
-                    result.insert(*name, value);
-                }
-            }
-            Ok(result)
-        })
+        self.resolve_for_text(|node| Ok(text_attributes(&node, None)))
     }
 
     pub fn character_extents(&self, offset: i32, coord_type: CoordType) -> Result<AtspiRect> {
@@ -1667,19 +1656,7 @@ impl PlatformNode {
     ) -> Result<(HashMap<&'static str, String>, i32, i32)> {
         self.resolve_for_text(|node| {
             let pos = text_position_from_offset(&node, offset).ok_or(Error::IndexOutOfRange)?;
-            let mut result = HashMap::with_capacity(ATTRIBUTE_GETTERS.len());
-            for (name, getter) in ATTRIBUTE_GETTERS.entries() {
-                if let Some(value) = (*getter)(pos.inner_node()) {
-                    if !include_defaults {
-                        if let Some(default) = (*getter)(&node) {
-                            if value == default {
-                                continue;
-                            }
-                        }
-                    }
-                    result.insert(*name, value);
-                }
-            }
+            let result = text_attributes(pos.inner_node(), (!include_defaults).then_some(&node));
             let start = if pos.is_format_start() {
                 pos
             } else {

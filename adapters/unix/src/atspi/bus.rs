@@ -276,6 +276,7 @@ impl Bus {
             ObjectEvent::PropertyChanged(_) => "PropertyChange",
             ObjectEvent::SelectionChanged => "SelectionChanged",
             ObjectEvent::StateChanged(_, _) => "StateChanged",
+            ObjectEvent::TextAttributesChanged => "TextAttributesChanged",
             ObjectEvent::TextInserted { .. } | ObjectEvent::TextRemoved { .. } => "TextChanged",
             ObjectEvent::TextSelectionChanged => "TextSelectionChanged",
         };
@@ -388,7 +389,7 @@ impl Bus {
                 body.any_data = content.into();
                 self.emit_event(target, interface, signal, body).await
             }
-            ObjectEvent::TextSelectionChanged => {
+            ObjectEvent::TextAttributesChanged | ObjectEvent::TextSelectionChanged => {
                 self.emit_event(target, interface, signal, EventBodyBorrowed::default())
                     .await
             }
