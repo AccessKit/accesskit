@@ -359,10 +359,10 @@ impl<'a> NodeRef<'a> {
         while let Some(frame) = stack.pop() {
             match frame {
                 Frame::Test(node, point) => {
-                    if let Some(rect) = &node.raw_bounds() {
-                        if rect.contains(point) {
-                            return Some((node, point));
-                        }
+                    if let Some(rect) = &node.raw_bounds()
+                        && rect.contains(point)
+                    {
+                        return Some((node, point));
                     }
                 }
                 Frame::Visit(node, point) => {

@@ -68,10 +68,10 @@ fn to_android_color(color: Color) -> jint {
 }
 
 fn add_node_spans<'a>(node: &NodeRef<'a>, spans: &mut Vec<Span<&'a str>>) {
-    if let Some(size) = node.font_size() {
-        if size >= 0.0 {
-            spans.push(Span::AbsoluteSize(size.round() as jint));
-        }
+    if let Some(size) = node.font_size()
+        && size >= 0.0
+    {
+        spans.push(Span::AbsoluteSize(size.round() as jint));
     }
     if node.font_weight().is_some_and(|weight| weight >= 700.0) {
         spans.push(Span::Style(TYPEFACE_BOLD));

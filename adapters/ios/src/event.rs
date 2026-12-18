@@ -250,11 +250,11 @@ impl TreeChangeHandler for EventGenerator {
             return;
         }
         self.insert_layout_changed_event_if_needed();
-        if let Some(label) = NodeWrapper(node).label() {
-            if node.live() != Live::Off {
-                self.events
-                    .push(QueuedEvent::live_region_announcement(label, node.live()));
-            }
+        if let Some(label) = NodeWrapper(node).label()
+            && node.live() != Live::Off
+        {
+            self.events
+                .push(QueuedEvent::live_region_announcement(label, node.live()));
         }
     }
 
@@ -290,17 +290,16 @@ impl TreeChangeHandler for EventGenerator {
             });
         }
 
-        if let Some(label) = NodeWrapper(new_node).label() {
-            if new_node.live() != Live::Off
-                && (Some(&label) != NodeWrapper(old_node).label().as_ref()
-                    || new_node.live() != old_node.live()
-                    || was_filtered_out)
-            {
-                self.events.push(QueuedEvent::live_region_announcement(
-                    label,
-                    new_node.live(),
-                ));
-            }
+        if let Some(label) = NodeWrapper(new_node).label()
+            && new_node.live() != Live::Off
+            && (Some(&label) != NodeWrapper(old_node).label().as_ref()
+                || new_node.live() != old_node.live()
+                || was_filtered_out)
+        {
+            self.events.push(QueuedEvent::live_region_announcement(
+                label,
+                new_node.live(),
+            ));
         }
     }
 

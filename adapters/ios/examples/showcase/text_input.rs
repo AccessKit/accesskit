@@ -235,10 +235,11 @@ declare_class!(
             };
             let mut text = utf16_units(text);
             let deleted = self.ivars().deleted_character.take();
-            if let (Some(deleted), [unit]) = (deleted, text.as_slice()) {
-                if is_surrogate(*unit) && deleted.first() == Some(unit) {
-                    text = deleted;
-                }
+            if let (Some(deleted), [unit]) = (deleted, text.as_slice())
+                && is_surrogate(*unit)
+                && deleted.first() == Some(unit)
+            {
+                text = deleted;
             }
             let text = String::from_utf16_lossy(&text);
             if text == "\n" && input.input_type != InputType::Multiline {

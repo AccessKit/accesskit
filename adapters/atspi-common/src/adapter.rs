@@ -73,11 +73,11 @@ impl<'a> AdapterChangeHandler<'a> {
         }
 
         let live = wrapper.live();
-        if live != Politeness::None {
-            if let Some(name) = wrapper.name() {
-                self.adapter
-                    .emit_object_event(node.id(), ObjectEvent::Announcement(name, live));
-            }
+        if live != Politeness::None
+            && let Some(name) = wrapper.name()
+        {
+            self.adapter
+                .emit_object_event(node.id(), ObjectEvent::Announcement(name, live));
         }
         if let Some(true) = node.is_selected() {
             self.enqueue_selection_changed_if_needed(node);
@@ -156,31 +156,31 @@ impl<'a> AdapterChangeHandler<'a> {
             .fold(0, |count, (c, _)| count + c.len_utf8());
 
         let old_content = &old_text[prefix_byte_count..old_text.len() - suffix_byte_count];
-        if let Ok(length) = old_content.chars().count().try_into() {
-            if length > 0 {
-                self.adapter.emit_object_event(
-                    id,
-                    ObjectEvent::TextRemoved {
-                        start_index: prefix_usv_count,
-                        length,
-                        content: old_content.to_string(),
-                    },
-                );
-            }
+        if let Ok(length) = old_content.chars().count().try_into()
+            && length > 0
+        {
+            self.adapter.emit_object_event(
+                id,
+                ObjectEvent::TextRemoved {
+                    start_index: prefix_usv_count,
+                    length,
+                    content: old_content.to_string(),
+                },
+            );
         }
 
         let new_content = &new_text[prefix_byte_count..new_text.len() - suffix_byte_count];
-        if let Ok(length) = new_content.chars().count().try_into() {
-            if length > 0 {
-                self.adapter.emit_object_event(
-                    id,
-                    ObjectEvent::TextInserted {
-                        start_index: prefix_usv_count,
-                        length,
-                        content: new_content.to_string(),
-                    },
-                );
-            }
+        if let Ok(length) = new_content.chars().count().try_into()
+            && length > 0
+        {
+            self.adapter.emit_object_event(
+                id,
+                ObjectEvent::TextInserted {
+                    start_index: prefix_usv_count,
+                    length,
+                    content: new_content.to_string(),
+                },
+            );
         }
     }
 
@@ -233,17 +233,17 @@ impl<'a> AdapterChangeHandler<'a> {
             return;
         }
         let Some(old_node) = old_node else {
-            if let Some(selection) = new_node.text_selection() {
-                if !selection.is_degenerate() {
-                    self.adapter
-                        .emit_object_event(new_node.id(), ObjectEvent::TextSelectionChanged);
-                }
+            if let Some(selection) = new_node.text_selection()
+                && !selection.is_degenerate()
+            {
+                self.adapter
+                    .emit_object_event(new_node.id(), ObjectEvent::TextSelectionChanged);
             }
-            if let Some(selection_focus) = new_node.text_selection_focus() {
-                if let Ok(offset) = selection_focus.to_global_usv_index().try_into() {
-                    self.adapter
-                        .emit_object_event(new_node.id(), ObjectEvent::CaretMoved(offset));
-                }
+            if let Some(selection_focus) = new_node.text_selection_focus()
+                && let Ok(offset) = selection_focus.to_global_usv_index().try_into()
+            {
+                self.adapter
+                    .emit_object_event(new_node.id(), ObjectEvent::CaretMoved(offset));
             }
             return;
         };
@@ -252,16 +252,15 @@ impl<'a> AdapterChangeHandler<'a> {
             return;
         }
 
-        if let Some(selection) = new_node.text_selection() {
-            if !selection.is_degenerate()
+        if let Some(selection) = new_node.text_selection()
+            && (!selection.is_degenerate()
                 || old_node
                     .text_selection()
                     .map(|selection| !selection.is_degenerate())
-                    .unwrap_or(false)
-            {
-                self.adapter
-                    .emit_object_event(new_node.id(), ObjectEvent::TextSelectionChanged);
-            }
+                    .unwrap_or(false))
+        {
+            self.adapter
+                .emit_object_event(new_node.id(), ObjectEvent::TextSelectionChanged);
         }
 
         let old_caret_position = old_node
@@ -270,13 +269,12 @@ impl<'a> AdapterChangeHandler<'a> {
         let new_caret_position = new_node
             .raw_text_selection()
             .map(|selection| selection.focus);
-        if old_caret_position != new_caret_position {
-            if let Some(selection_focus) = new_node.text_selection_focus() {
-                if let Ok(offset) = selection_focus.to_global_usv_index().try_into() {
-                    self.adapter
-                        .emit_object_event(new_node.id(), ObjectEvent::CaretMoved(offset));
-                }
-            }
+        if old_caret_position != new_caret_position
+            && let Some(selection_focus) = new_node.text_selection_focus()
+            && let Ok(offset) = selection_focus.to_global_usv_index().try_into()
+        {
+            self.adapter
+                .emit_object_event(new_node.id(), ObjectEvent::CaretMoved(offset));
         }
     }
 
@@ -361,10 +359,10 @@ impl TreeChangeHandler for AdapterChangeHandler<'_> {
             if let Some(root_window) = root_window(new_node.tree_state) {
                 self.adapter.window_activated(&NodeWrapper(&root_window));
             }
-        } else if let (Some(old_node), None) = (old_node, new_node) {
-            if let Some(root_window) = root_window(old_node.tree_state) {
-                self.adapter.window_deactivated(&NodeWrapper(&root_window));
-            }
+        } else if let (Some(old_node), None) = (old_node, new_node)
+            && let Some(root_window) = root_window(old_node.tree_state)
+        {
+            self.adapter.window_deactivated(&NodeWrapper(&root_window));
         }
         if let Some(node) = new_node {
             self.adapter

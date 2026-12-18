@@ -308,10 +308,10 @@ impl SubclassingAdapter {
         };
         // UIKit won't replay `didMoveToWindow` for a view that is already
         // attached to its window; catch up manually.
-        if result.view.window().is_some() {
-            if let Some(events) = result.associated.ivars().adapter.view_did_appear() {
-                events.raise();
-            }
+        if result.view.window().is_some()
+            && let Some(events) = result.associated.ivars().adapter.view_did_appear()
+        {
+            events.raise();
         }
         result
     }

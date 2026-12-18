@@ -108,10 +108,10 @@ impl NodeWrapper<'_> {
     }
 
     pub(crate) fn text(&self) -> Option<String> {
-        if !self.0.label_comes_from_value() {
-            if let Some(value) = self.0.value() {
-                return Some(value);
-            }
+        if !self.0.label_comes_from_value()
+            && let Some(value) = self.0.value()
+        {
+            return Some(value);
         }
         self.0
             .supports_text_ranges()

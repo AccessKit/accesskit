@@ -122,10 +122,10 @@ fn navigation() -> Result<()> {
 
         let mut button_2_forward: Option<IUIAutomationElement> = None;
         let wrapped_child = unsafe { walker.GetNextSiblingElement(&button_1_forward) };
-        if let Ok(child) = wrapped_child {
-            if is_button_2(&child) {
-                button_2_forward = Some(child);
-            }
+        if let Ok(child) = wrapped_child
+            && is_button_2(&child)
+        {
+            button_2_forward = Some(child);
         }
         let _button_2_forward = button_2_forward.unwrap();
 
@@ -142,10 +142,10 @@ fn navigation() -> Result<()> {
 
         let mut button_1_backward: Option<IUIAutomationElement> = None;
         let wrapped_child = unsafe { walker.GetPreviousSiblingElement(&button_2_backward) };
-        if let Ok(child) = wrapped_child {
-            if is_button_1(&child) {
-                button_1_backward = Some(child);
-            }
+        if let Ok(child) = wrapped_child
+            && is_button_1(&child)
+        {
+            button_1_backward = Some(child);
         }
         let button_1_backward = button_1_backward.unwrap();
 
