@@ -59,26 +59,23 @@ jobs:
           arguments: --target  ${{ matrix.target }}
 
   clippy:
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: windows-latest
-            name: Windows
+          - name: Windows
+            target: "x86_64-pc-windows-msvc"
             adapters: "-p accesskit_windows"
-          - os: macOS-latest
-            name: macOS
+          - name: macOS
+            target: "aarch64-apple-darwin"
             adapters: "-p accesskit_macos"
-          - os: ubuntu-latest
-            name: Linux
+          - name: Linux
             adapters: "-p accesskit_unix"
             extra_adapter_clippy: "-p accesskit_atspi_common --all-features"
-          - os: ubuntu-latest
-            name: Android
+          - name: Android
             adapters: "-p accesskit_android"
-          - os: macOS-latest
-            name: iOS Simulator
+          - name: iOS Simulator
             target: "aarch64-apple-ios-sim"
             adapters: "-p accesskit_ios"
     name: cargo clippy (${{ matrix.name }})
@@ -106,26 +103,23 @@ jobs:
         run: cargo clippy ${{ matrix.extra_adapter_clippy }} --all-targets -- -D warnings
 
   doc:
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: windows-latest
-            name: Windows
+          - name: Windows
+            target: "x86_64-pc-windows-msvc"
             adapters: "-p accesskit_windows"
-          - os: macOS-latest
-            name: macOS
+          - name: macOS
+            target: "aarch64-apple-darwin"
             adapters: "-p accesskit_macos"
-          - os: ubuntu-latest
-            name: Linux
+          - name: Linux
             adapters: "-p accesskit_unix"
             extra_adapter_doc: "-p accesskit_atspi_common --all-features"
-          - os: ubuntu-latest
-            name: Android
+          - name: Android
             adapters: "-p accesskit_android"
-          - os: macOS-latest
-            name: iOS Simulator
+          - name: iOS Simulator
             target: "aarch64-apple-ios-sim"
             adapters: "-p accesskit_ios"
     name: cargo doc (${{ matrix.name }})
