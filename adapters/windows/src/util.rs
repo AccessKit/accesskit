@@ -330,6 +330,23 @@ pub(crate) fn safe_array_from_f64_slice(slice: &[f64]) -> *mut SAFEARRAY {
     safe_array_from_primitive_slice(VT_R8, slice)
 }
 
+pub(crate) fn i32_vec_from_safe_array(sa: *const SAFEARRAY) -> Result<Vec<i32>> {
+    if sa.is_null() {
+        return Ok(Vec::new());
+    }
+    if unsafe { SafeArrayGetDim(sa) } != 1 || unsafe { SafeArrayGetVartype(sa) }? != VT_I4 {
+        return Err(invalid_arg());
+    }
+    let lower_bound = unsafe { SafeArrayGetLBound(sa, 1) }?;
+    let upper_bound = unsafe { SafeArrayGetUBound(sa, 1) }?;
+    let len = usize::try_from(upper_bound - lower_bound + 1).unwrap_or(0);
+    let mut data = std::ptr::null_mut();
+    unsafe { SafeArrayAccessData(sa, &mut data) }?;
+    let result = unsafe { std::slice::from_raw_parts(data as *const i32, len) }.to_vec();
+    unsafe { SafeArrayUnaccessData(sa) }?;
+    Ok(result)
+}
+
 pub(crate) fn safe_array_from_com_slice(slice: &[IUnknown]) -> *mut SAFEARRAY {
     let sa = unsafe { SafeArrayCreateVector(VT_UNKNOWN, 0, slice.len().try_into().unwrap()) };
     if sa.is_null() {
