@@ -15,7 +15,7 @@ AccessKit currently does not accept pull requests from external contributors. Pl
 
 For repository members, before opening your pull request please make sure that:
 
-- your patch builds with AccessKit's minimal supported Rust version (currently Rust 1.87)
+- your patch builds with AccessKit's minimal supported Rust version (currently Rust 1.89)
 - you added tests where applicable
 - you tested your modifications on all impacted platforms (see below)
 - you updated any relevant documentation

@@ -155,10 +155,10 @@ impl TreeState {
                 }
                 self.root = new_root;
                 self.info = tree;
-            } else if let Some(subtree) = self.subtrees.get(&tree_id) {
-                if subtree.root != new_root {
-                    unreachable.insert(subtree.root);
-                }
+            } else if let Some(subtree) = self.subtrees.get(&tree_id)
+                && subtree.root != new_root
+            {
+                unreachable.insert(subtree.root);
             }
             Some(new_root)
         } else {
@@ -410,10 +410,10 @@ impl TreeState {
                 if let Some(changes) = changes {
                     changes.removed_node_ids.insert(id);
                 }
-                if let Some(nested_subtree_id) = node.data.tree_id() {
-                    if subtrees_queued.insert(nested_subtree_id) {
-                        subtrees_to_remove.push(nested_subtree_id);
-                    }
+                if let Some(nested_subtree_id) = node.data.tree_id()
+                    && subtrees_queued.insert(nested_subtree_id)
+                {
+                    subtrees_to_remove.push(nested_subtree_id);
                 }
                 let (_, tree_index) = id.to_components();
                 for child_id in node.data.children().iter() {
@@ -461,25 +461,24 @@ impl TreeState {
                 let subtree_root_id = subtree.root;
                 if let Some(root_state) = self.nodes.get_mut(&subtree_root_id) {
                     root_state.parent_and_index = Some(ParentAndIndex(node_id, 0));
-                    if let Some(changes) = &mut changes {
-                        if !changes.added_node_ids.contains(&subtree_root_id) {
-                            changes.updated_node_ids.insert(subtree_root_id);
-                        }
+                    if let Some(changes) = &mut changes
+                        && !changes.added_node_ids.contains(&subtree_root_id)
+                    {
+                        changes.updated_node_ids.insert(subtree_root_id);
                     }
                 }
             }
         }
 
-        if let Some(new_root_id) = new_tree_root {
-            if let Some(&graft_node_id) = self.graft_parents.get(&tree_id) {
-                if let Some(root_state) = self.nodes.get_mut(&new_root_id) {
-                    root_state.parent_and_index = Some(ParentAndIndex(graft_node_id, 0));
-                    if let Some(changes) = &mut changes {
-                        if !changes.added_node_ids.contains(&new_root_id) {
-                            changes.updated_node_ids.insert(new_root_id);
-                        }
-                    }
-                }
+        if let Some(new_root_id) = new_tree_root
+            && let Some(&graft_node_id) = self.graft_parents.get(&tree_id)
+            && let Some(root_state) = self.nodes.get_mut(&new_root_id)
+        {
+            root_state.parent_and_index = Some(ParentAndIndex(graft_node_id, 0));
+            if let Some(changes) = &mut changes
+                && !changes.added_node_ids.contains(&new_root_id)
+            {
+                changes.updated_node_ids.insert(new_root_id);
             }
         }
 
@@ -657,19 +656,18 @@ impl Tree {
                 let id = old_node.id();
                 if !changes.updated_node_ids.contains(&id)
                     && !changes.removed_node_ids.contains(&id)
+                    && let Some(old_node_new_version) = self.next_state.node_by_id(id)
                 {
-                    if let Some(old_node_new_version) = self.next_state.node_by_id(id) {
-                        handler.node_updated(old_node, &old_node_new_version);
-                    }
+                    handler.node_updated(old_node, &old_node_new_version);
                 }
             }
             if let Some(new_node) = &new_focus {
                 let id = new_node.id();
-                if !changes.added_node_ids.contains(&id) && !changes.updated_node_ids.contains(&id)
+                if !changes.added_node_ids.contains(&id)
+                    && !changes.updated_node_ids.contains(&id)
+                    && let Some(new_node_old_version) = self.state.node_by_id(id)
                 {
-                    if let Some(new_node_old_version) = self.state.node_by_id(id) {
-                        handler.node_updated(&new_node_old_version, new_node);
-                    }
+                    handler.node_updated(&new_node_old_version, new_node);
                 }
             }
             handler.focus_moved(old_focus.as_ref(), new_focus.as_ref());
@@ -1098,11 +1096,12 @@ mod tests {
                 old_node: Option<&crate::NodeRef>,
                 new_node: Option<&crate::NodeRef>,
             ) {
-                if let (Some(old_node), Some(new_node)) = (old_node, new_node) {
-                    if old_node.id() == node_id(1) && new_node.id() == node_id(2) {
-                        self.got_focus_change = true;
-                        return;
-                    }
+                if let (Some(old_node), Some(new_node)) = (old_node, new_node)
+                    && old_node.id() == node_id(1)
+                    && new_node.id() == node_id(2)
+                {
+                    self.got_focus_change = true;
+                    return;
                 }
                 unexpected_change();
             }

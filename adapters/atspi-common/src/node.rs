@@ -667,13 +667,13 @@ impl NodeWrapper<'_> {
                 ObjectEvent::PropertyChanged(Property::Role(role)),
             );
         }
-        if let Some(value) = self.current_value() {
-            if Some(value) != old.current_value() || self.value_text() != old.value_text() {
-                adapter.emit_object_event(
-                    self.id(),
-                    ObjectEvent::PropertyChanged(Property::Value(value)),
-                );
-            }
+        if let Some(value) = self.current_value()
+            && (Some(value) != old.current_value() || self.value_text() != old.value_text())
+        {
+            adapter.emit_object_event(
+                self.id(),
+                ObjectEvent::PropertyChanged(Property::Value(value)),
+            );
         }
     }
 
@@ -683,10 +683,10 @@ impl NodeWrapper<'_> {
         adapter: &Adapter,
         old: &NodeWrapper<'_>,
     ) {
-        if self.raw_bounds_and_transform() != old.raw_bounds_and_transform() {
-            if let Some(extents) = self.extents(window_bounds, CoordType::Window) {
-                adapter.emit_object_event(self.id(), ObjectEvent::BoundsChanged(extents.into()));
-            }
+        if self.raw_bounds_and_transform() != old.raw_bounds_and_transform()
+            && let Some(extents) = self.extents(window_bounds, CoordType::Window)
+        {
+            adapter.emit_object_event(self.id(), ObjectEvent::BoundsChanged(extents.into()));
         }
     }
 

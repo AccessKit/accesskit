@@ -56,35 +56,33 @@ pub fn common_filter(node: &NodeRef) -> FilterResult {
         return result;
     }
 
-    if let Some(parent) = node.parent() {
-        if common_filter(&parent) == FilterResult::ExcludeSubtree {
-            return FilterResult::ExcludeSubtree;
-        }
+    if let Some(parent) = node.parent()
+        && common_filter(&parent) == FilterResult::ExcludeSubtree
+    {
+        return FilterResult::ExcludeSubtree;
     }
 
-    if let Some(parent) = node.filtered_parent(&common_filter_without_parent_checks) {
-        if parent.clips_children() {
-            // If the parent clips its children, then exclude this subtree
-            // if this child's bounding box isn't inside the parent's bounding
-            // box, and if the previous or next filtered sibling isn't inside
-            // the parent's bounding box either. The latter condition is meant
-            // to allow off-screen items to be seen by consumers so they can be
-            // scrolled into view.
-            if let Some(bbox) = node.bounding_box() {
-                if let Some(parent_bbox) = parent.bounding_box() {
-                    if bbox.intersect(parent_bbox).is_empty()
-                        && !(is_first_sibling_in_parent_bbox(
-                            node.following_filtered_siblings(&common_filter_without_parent_checks),
-                            parent_bbox,
-                        ) || is_first_sibling_in_parent_bbox(
-                            node.preceding_filtered_siblings(&common_filter_without_parent_checks),
-                            parent_bbox,
-                        ))
-                    {
-                        return FilterResult::ExcludeSubtree;
-                    }
-                }
-            }
+    if let Some(parent) = node.filtered_parent(&common_filter_without_parent_checks)
+        && parent.clips_children()
+    {
+        // If the parent clips its children, then exclude this subtree
+        // if this child's bounding box isn't inside the parent's bounding
+        // box, and if the previous or next filtered sibling isn't inside
+        // the parent's bounding box either. The latter condition is meant
+        // to allow off-screen items to be seen by consumers so they can be
+        // scrolled into view.
+        if let Some(bbox) = node.bounding_box()
+            && let Some(parent_bbox) = parent.bounding_box()
+            && bbox.intersect(parent_bbox).is_empty()
+            && !(is_first_sibling_in_parent_bbox(
+                node.following_filtered_siblings(&common_filter_without_parent_checks),
+                parent_bbox,
+            ) || is_first_sibling_in_parent_bbox(
+                node.preceding_filtered_siblings(&common_filter_without_parent_checks),
+                parent_bbox,
+            ))
+        {
+            return FilterResult::ExcludeSubtree;
         }
     }
 

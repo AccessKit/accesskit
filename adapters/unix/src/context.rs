@@ -55,15 +55,12 @@ pub(crate) fn get_or_init_messages() -> Sender<Message> {
             thread::spawn(|| {
                 let executor = Executor::new();
                 block_on(executor.run(async {
-                    if let Ok(session_bus) = Builder::session() {
-                        if let Ok(session_bus) = session_bus.internal_executor(false).build().await
-                        {
-                            if let Err(error) = run_event_loop(&executor, session_bus, rx).await {
-                                if zbus_error_is_unrecoverable(&error) {
-                                    panic!("Accessibility event loop failed: {error}");
-                                }
-                            }
-                        }
+                    if let Ok(session_bus) = Builder::session()
+                        && let Ok(session_bus) = session_bus.internal_executor(false).build().await
+                        && let Err(error) = run_event_loop(&executor, session_bus, rx).await
+                        && zbus_error_is_unrecoverable(&error)
+                    {
+                        panic!("Accessibility event loop failed: {error}");
                     }
                 }))
             });

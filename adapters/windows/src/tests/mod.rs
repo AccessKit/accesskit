@@ -281,10 +281,10 @@ impl ReceivedFocusEvent {
     {
         let mut received = self.mutex.lock().unwrap();
         loop {
-            if let Some(SendableUiaElement(element)) = received.take() {
-                if f(&element) {
-                    return element;
-                }
+            if let Some(SendableUiaElement(element)) = received.take()
+                && f(&element)
+            {
+                return element;
             }
             let (lock, result) = self.cv.wait_timeout(received, DEFAULT_TIMEOUT).unwrap();
             assert!(!result.timed_out());

@@ -252,11 +252,11 @@ impl Adapter {
         let context = self.get_or_init_context(activation_handler);
         let tree = context.tree.borrow();
         let state = tree.state();
-        if let Some(node) = state.focus() {
-            if can_be_focused(&node) {
-                return Id::autorelease_return(context.get_or_create_platform_node(node.id()))
-                    as *mut _;
-            }
+        if let Some(node) = state.focus()
+            && can_be_focused(&node)
+        {
+            return Id::autorelease_return(context.get_or_create_platform_node(node.id()))
+                as *mut _;
         }
         null_mut()
     }

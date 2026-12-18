@@ -463,23 +463,23 @@ impl NodeWrapper<'_> {
                 .unwrap();
         }
 
-        if let Some(current) = self.node.aria_current() {
-            if current != AriaCurrent::False {
-                properties
-                    .write_property(
-                        "current",
-                        match current {
-                            AriaCurrent::True => "true",
-                            AriaCurrent::Page => "page",
-                            AriaCurrent::Step => "step",
-                            AriaCurrent::Location => "location",
-                            AriaCurrent::Date => "date",
-                            AriaCurrent::Time => "time",
-                            AriaCurrent::False => unreachable!(),
-                        },
-                    )
-                    .unwrap();
-            }
+        if let Some(current) = self.node.aria_current()
+            && current != AriaCurrent::False
+        {
+            properties
+                .write_property(
+                    "current",
+                    match current {
+                        AriaCurrent::True => "true",
+                        AriaCurrent::Page => "page",
+                        AriaCurrent::Step => "step",
+                        AriaCurrent::Location => "location",
+                        AriaCurrent::Date => "date",
+                        AriaCurrent::Time => "time",
+                        AriaCurrent::False => unreachable!(),
+                    },
+                )
+                .unwrap();
         }
 
         if let Some(has_popup) = self.node.has_popup() {
