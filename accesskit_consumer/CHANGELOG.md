@@ -24,6 +24,23 @@
   * dependencies
     * accesskit bumped from 0.16.2 to 0.16.3
 
+## [0.40.0](https://github.com/AccessKit/accesskit/compare/accesskit_consumer-v0.39.3...accesskit_consumer-v0.40.0) (2026-12-19)
+
+
+### ⚠ BREAKING CHANGES
+
+* Expose spelling and grammar errors in the consumer
+
+### Features
+
+* Expose spelling and grammar errors in the consumer ([f8fe007](https://github.com/AccessKit/accesskit/commit/f8fe007c343f29d2eb96d53e703e67a27172ed31))
+* Make text run iterators public in the consumer ([910fc5b](https://github.com/AccessKit/accesskit/commit/910fc5bc042613fc421234dc2d3689b2c7e00daa))
+
+
+### Bug Fixes
+
+* Update minimum supported Rust version to 1.89 ([#914](https://github.com/AccessKit/accesskit/issues/914)) ([f476f6b](https://github.com/AccessKit/accesskit/commit/f476f6b1c1856950c6f9b80a00f7d197dca47c1e))
+
 ## [0.39.3](https://github.com/AccessKit/accesskit/compare/accesskit_consumer-v0.39.2...accesskit_consumer-v0.39.3) (2026-12-06)
 
 

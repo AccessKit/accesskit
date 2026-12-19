@@ -38,6 +38,26 @@
     * accesskit bumped from 0.16.2 to 0.16.3
     * accesskit_consumer bumped from 0.24.2 to 0.24.3
 
+## [0.36.0](https://github.com/AccessKit/accesskit/compare/accesskit_windows-v0.35.3...accesskit_windows-v0.36.0) (2026-12-19)
+
+
+### Features
+
+* Expose spelling and grammar errors on all platforms ([af860fa](https://github.com/AccessKit/accesskit/commit/af860fad8cdd24c53a92d7d12cb10db193beee7e))
+
+
+### Bug Fixes
+
+* Only raise UIA events that clients are listening for ([#917](https://github.com/AccessKit/accesskit/issues/917)) ([8226cc1](https://github.com/AccessKit/accesskit/commit/8226cc10b182f7211149f28c674102e44a0e0db1))
+* Update minimum supported Rust version to 1.89 ([#914](https://github.com/AccessKit/accesskit/issues/914)) ([f476f6b](https://github.com/AccessKit/accesskit/commit/f476f6b1c1856950c6f9b80a00f7d197dca47c1e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * accesskit_consumer bumped from 0.39.3 to 0.40.0
+
 ## [0.35.3](https://github.com/AccessKit/accesskit/compare/accesskit_windows-v0.35.2...accesskit_windows-v0.35.3) (2026-12-06)
 
 

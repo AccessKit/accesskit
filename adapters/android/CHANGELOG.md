@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.11.0](https://github.com/AccessKit/accesskit/compare/accesskit_android-v0.10.0...accesskit_android-v0.11.0) (2026-12-19)
+
+
+### Features
+
+* Expose spelling and grammar errors on all platforms ([af860fa](https://github.com/AccessKit/accesskit/commit/af860fad8cdd24c53a92d7d12cb10db193beee7e))
+* Expose text attributes on mobile ([#894](https://github.com/AccessKit/accesskit/issues/894)) ([f01bd07](https://github.com/AccessKit/accesskit/commit/f01bd07c9155eb85a1f2191af244ef32a2f5ffb4))
+
+
+### Bug Fixes
+
+* Don't skip words when moving backward on Android ([#895](https://github.com/AccessKit/accesskit/issues/895)) ([06b131b](https://github.com/AccessKit/accesskit/commit/06b131b7cd899af5683ee015ed9636aa0cb4a0a8))
+* Update minimum supported Rust version to 1.89 ([#914](https://github.com/AccessKit/accesskit/issues/914)) ([f476f6b](https://github.com/AccessKit/accesskit/commit/f476f6b1c1856950c6f9b80a00f7d197dca47c1e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * accesskit_consumer bumped from 0.39.3 to 0.40.0
+
 ## [0.10.0](https://github.com/AccessKit/accesskit/compare/accesskit_android-v0.9.1...accesskit_android-v0.10.0) (2026-12-06)
 
 
