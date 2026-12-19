@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.4.0](https://github.com/AccessKit/accesskit/compare/accesskit_ios-v0.3.0...accesskit_ios-v0.4.0) (2026-12-19)
+
+
+### Features
+
+* Expose text attributes on mobile ([#894](https://github.com/AccessKit/accesskit/issues/894)) ([f01bd07](https://github.com/AccessKit/accesskit/commit/f01bd07c9155eb85a1f2191af244ef32a2f5ffb4))
+
+
+### Bug Fixes
+
+* Expose Toggled::Mixed state on macOS and iOS ([#899](https://github.com/AccessKit/accesskit/issues/899)) ([82f3f8e](https://github.com/AccessKit/accesskit/commit/82f3f8ea114561f640ca0119d4381fcf197945f4))
+* Update minimum supported Rust version to 1.89 ([#914](https://github.com/AccessKit/accesskit/issues/914)) ([f476f6b](https://github.com/AccessKit/accesskit/commit/f476f6b1c1856950c6f9b80a00f7d197dca47c1e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * accesskit_consumer bumped from 0.39.3 to 0.40.0
+
 ## [0.3.0](https://github.com/AccessKit/accesskit/compare/accesskit_ios-v0.2.2...accesskit_ios-v0.3.0) (2026-12-06)
 
 
