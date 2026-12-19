@@ -16,7 +16,7 @@ use windows::Win32::{
 };
 
 use crate::{
-    context::{ActionHandlerNoMut, ActionHandlerWrapper, Context},
+    context::{ActionHandlerNoMut, ActionHandlerWrapper, Context, ListenedEvents},
     filters::filter,
     node::{NodeWrapper, PlatformNode},
     util::{QueuedEvent, StringBuffer},
@@ -34,6 +34,7 @@ fn focus_event(context: &Arc<Context>, node_id: FullNodeId) -> QueuedEvent {
 
 struct AdapterChangeHandler<'a> {
     context: &'a Arc<Context>,
+    listened: ListenedEvents,
     queue: Vec<QueuedEvent>,
     text_changed: HashSet<FullNodeId>,
     selection_changed: HashMap<FullNodeId, SelectionChanges>,
@@ -43,6 +44,7 @@ impl<'a> AdapterChangeHandler<'a> {
     fn new(context: &'a Arc<Context>) -> Self {
         Self {
             context,
+            listened: context.listened_events(),
             queue: Vec::new(),
             text_changed: HashSet::new(),
             selection_changed: HashMap::new(),
@@ -306,6 +308,7 @@ impl TreeChangeHandler for AdapterChangeHandler<'_> {
         };
         new_wrapper.enqueue_property_changes(
             &mut self.queue,
+            &self.listened,
             self.context,
             &element,
             &mut old_wrapper,
@@ -471,11 +474,12 @@ impl Adapter {
                 let tree = Tree::new(update_factory(), is_window_focused);
                 *context.tree.write().unwrap() = tree;
                 context.is_placeholder.store(false, Ordering::SeqCst);
-                let result = context
-                    .read_tree()
-                    .state()
-                    .focus()
-                    .map(|node| QueuedEvents(vec![focus_event(context, node.id())]));
+                let result = context.read_tree().state().focus().map(|node| {
+                    QueuedEvents::new(
+                        &context.listened_events(),
+                        vec![focus_event(context, node.id())],
+                    )
+                });
                 self.state = State::Active(Arc::clone(context));
                 result
             }
@@ -484,7 +488,7 @@ impl Adapter {
                 let mut tree = context.tree.write().unwrap();
                 tree.update_and_process_changes(update_factory(), &mut handler);
                 handler.enqueue_selection_changes(&tree);
-                Some(QueuedEvents(handler.queue))
+                Some(QueuedEvents::new(&handler.listened, handler.queue))
             }
         }
     }
@@ -509,13 +513,13 @@ impl Adapter {
                 let mut handler = AdapterChangeHandler::new(context);
                 let mut tree = context.tree.write().unwrap();
                 tree.update_host_focus_state_and_process_changes(is_focused, &mut handler);
-                Some(QueuedEvents(handler.queue))
+                Some(QueuedEvents::new(&handler.listened, handler.queue))
             }
             State::Active(context) => {
                 let mut handler = AdapterChangeHandler::new(context);
                 let mut tree = context.tree.write().unwrap();
                 tree.update_host_focus_state_and_process_changes(is_focused, &mut handler);
-                Some(QueuedEvents(handler.queue))
+                Some(QueuedEvents::new(&handler.listened, handler.queue))
             }
         }
     }
@@ -630,6 +634,11 @@ impl From<WmGetObjectResult> for LRESULT {
 pub struct QueuedEvents(Vec<QueuedEvent>);
 
 impl QueuedEvents {
+    fn new(listened: &ListenedEvents, mut events: Vec<QueuedEvent>) -> Self {
+        listened.retain(&mut events);
+        Self(events)
+    }
+
     /// Raise all queued events synchronously.
     ///
     /// The window may receive `WM_GETOBJECT` messages during this call.
