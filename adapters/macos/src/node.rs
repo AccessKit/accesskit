@@ -341,6 +341,19 @@ impl NodeWrapper<'_> {
         self.0.placeholder()
     }
 
+    fn supports_range_value(&self) -> bool {
+        match self.0.role() {
+            Role::Meter
+            | Role::ProgressIndicator
+            | Role::ScrollBar
+            | Role::Slider
+            | Role::SpinButton => true,
+            // Only a focusable splitter can be moved.
+            Role::Splitter => self.0.is_focusable(&filter),
+            _ => false,
+        }
+    }
+
     pub(crate) fn value(&self) -> Option<Value> {
         if let Some(toggled) = self.0.toggled() {
             return Some(Value::Toggled(toggled));
@@ -355,6 +368,12 @@ impl NodeWrapper<'_> {
         {
             return Some(Value::String(label));
         }
+        // The text of a range value goes in its description instead.
+        if self.supports_range_value()
+            && let Some(value) = self.0.numeric_value()
+        {
+            return Some(Value::Number(value));
+        }
         if let Some(value) = self.0.value() {
             return Some(Value::String(value));
         }
@@ -362,6 +381,14 @@ impl NodeWrapper<'_> {
             return Some(Value::Number(value));
         }
         None
+    }
+
+    pub(crate) fn value_description(&self) -> Option<String> {
+        if self.supports_range_value() {
+            self.0.value()
+        } else {
+            None
+        }
     }
 
     pub(crate) fn supports_text_ranges(&self) -> bool {
@@ -607,6 +634,15 @@ declare_class!(
                     }
                 });
             }
+        }
+
+        #[method_id(accessibilityValueDescription)]
+        fn value_description(&self) -> Option<Id<NSString>> {
+            self.resolve(|node| {
+                let wrapper = NodeWrapper(node);
+                wrapper.value_description().map(|description| NSString::from_str(&description))
+            })
+            .flatten()
         }
 
         #[method_id(accessibilityMinValue)]
@@ -1274,6 +1310,9 @@ declare_class!(
                 }
                 if selector == sel!(setAccessibilityValue:) {
                     return (node.supports_text_ranges() && !node.is_read_only()) || node.supports_action(Action::SetValue, &filter);
+                }
+                if selector == sel!(accessibilityValueDescription) {
+                    return NodeWrapper(node).value_description().is_some();
                 }
                 if selector == sel!(isAccessibilitySelected) {
                     let wrapper = NodeWrapper(node);
