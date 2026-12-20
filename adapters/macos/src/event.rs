@@ -268,7 +268,9 @@ impl TreeChangeHandler for EventGenerator {
             });
         }
         let new_value = new_wrapper.value();
-        if old_wrapper.value() != new_value {
+        if old_wrapper.value() != new_value
+            || old_wrapper.value_description() != new_wrapper.value_description()
+        {
             if !new_node.is_focused() && new_value.is_some_and(|v| matches!(v, Value::Toggled(_))) {
                 // Toggled value changed event for the focused node must come last
                 // in order for VoiceOver to announce it. Otherwise, if we raise
