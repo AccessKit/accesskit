@@ -40,7 +40,7 @@ fn enqueue_focus_event_if_applicable(
     node_id_map: &mut NodeIdMap,
     node: &NodeRef,
 ) {
-    if node.is_root() && node.role() == Role::Window {
+    if NodeWrapper(node).is_root_window() {
         return;
     }
     let id = node_id_map.get_or_create_java_id(node);

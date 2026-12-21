@@ -45,7 +45,7 @@ impl NodeWrapper<'_> {
     }
 
     fn is_focusable(&self) -> bool {
-        self.0.is_focusable(&filter) && self.0.role() != Role::ScrollView
+        self.0.is_focusable(&filter) && self.0.role() != Role::ScrollView && !self.is_root_window()
     }
 
     fn is_focused(&self) -> bool {
@@ -91,7 +91,14 @@ impl NodeWrapper<'_> {
         self.0.supports_increment(&filter) || self.0.supports_decrement(&filter)
     }
 
+    pub(crate) fn is_root_window(&self) -> bool {
+        self.0.is_root() && self.0.role() == Role::Window
+    }
+
     pub(crate) fn content_description(&self) -> Option<String> {
+        if self.is_root_window() {
+            return None;
+        }
         if self.0.label_comes_from_value() {
             self.0.value()
         } else {
