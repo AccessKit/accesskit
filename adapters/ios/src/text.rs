@@ -37,7 +37,7 @@ use std::{
 
 use crate::{
     context::Context,
-    util::{from_cg_point, to_cg_rect},
+    util::{from_screen_point, to_cg_rect},
 };
 
 pub struct TextPositionIvars {
@@ -749,14 +749,14 @@ impl InactiveTextInput {
 
     fn index_at_point(&self, point: CGPoint) -> Option<usize> {
         self.resolve(|node, view| {
-            let point = from_cg_point(view, node, point)?;
+            let point = from_screen_point(view, node, point)?;
             Some(node.text_position_at_point(point).to_global_utf16_index())
         })
     }
 
     fn character_range_at_point(&self, point: CGPoint) -> Option<Range<usize>> {
         self.resolve(|node, view| {
-            let position = node.text_position_at_point(from_cg_point(view, node, point)?);
+            let position = node.text_position_at_point(from_screen_point(view, node, point)?);
             if position.is_document_end() {
                 return None;
             }
@@ -847,7 +847,7 @@ impl InactiveTextInput {
             let line_box = *line.to_degenerate_range().bounding_boxes().first()?;
             let line_box = to_cg_rect(view, line_box);
             let y = line_box.origin.y + line_box.size.height / 2.0;
-            let point = from_cg_point(view, node, CGPoint::new(caret.origin.x, y))?;
+            let point = from_screen_point(view, node, CGPoint::new(caret.origin.x, y))?;
             let index = node.text_position_at_point(point).to_global_utf16_index();
             Some(index.clamp(target.start, target.end))
         })
