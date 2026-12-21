@@ -27,6 +27,7 @@ pub const TESTS: &[Test] = tests![
     container_roles_set_the_container_type,
     frames_are_in_screen_points,
     hit_testing_finds_only_elements,
+    hit_testing_uses_the_coordinates_of_the_view,
     elements_report_their_parent_as_container,
     a_node_keeps_its_element,
     controls_are_labelled_by_their_hidden_children,
@@ -189,6 +190,27 @@ fn hit_testing_finds_only_elements() {
     let activation_point = unsafe { save.accessibilityActivationPoint() };
     assert_eq!(view.hit_test(activation_point), Some(save));
     assert_eq!(view.hit_test(CGPoint::new(1.0, 1.0)), None);
+}
+
+fn hit_testing_uses_the_coordinates_of_the_view() {
+    let (view, _) = host(settings_tree());
+    let _window = in_window(&view);
+    let size = view.bounds().size;
+    let scale = view.contentScaleFactor();
+    let in_view = CGPoint::new(
+        (SAVE_BOUNDS.x0 + SAVE_BOUNDS.x1) / 2.0 / scale,
+        (SAVE_BOUNDS.y0 + SAVE_BOUNDS.y1) / 2.0 / scale,
+    );
+    for origin in [CGPoint::new(200.0, 0.0), CGPoint::new(0.0, 200.0)] {
+        view.setFrame(CGRect::new(origin, size));
+        let on_screen = CGPoint::new(origin.x + in_view.x, origin.y + in_view.y);
+        assert_eq!(
+            view.hit_test(in_view),
+            Some(view.find("Save")),
+            "{origin:?}"
+        );
+        assert_eq!(view.hit_test(on_screen), None, "{origin:?}");
+    }
 }
 
 fn elements_report_their_parent_as_container() {

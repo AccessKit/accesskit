@@ -34,13 +34,17 @@ unsafe impl RefEncode for UIAccessibilityExpandedStatus {
     const ENCODING_REF: Encoding = Encoding::Pointer(&Self::ENCODING);
 }
 
-pub(crate) fn from_cg_point(view: &UIView, node: &NodeRef, point: CGPoint) -> Option<Point> {
+pub(crate) fn from_screen_point(view: &UIView, node: &NodeRef, point: CGPoint) -> Option<Point> {
     let window = view.window()?;
     let screen_space = window.screen().coordinateSpace();
     let local_point = view.convertPoint_fromCoordinateSpace(point, &screen_space);
+    Some(from_view_point(view, node, local_point))
+}
+
+pub(crate) fn from_view_point(view: &UIView, node: &NodeRef, point: CGPoint) -> Point {
     let factor = view.contentScaleFactor();
-    let point = Point::new(local_point.x * factor, local_point.y * factor);
-    Some(node.transform().inverse() * point)
+    let point = Point::new(point.x * factor, point.y * factor);
+    node.transform().inverse() * point
 }
 
 pub(crate) fn to_screen_rect(view: &UIView, rect: CGRect) -> CGRect {

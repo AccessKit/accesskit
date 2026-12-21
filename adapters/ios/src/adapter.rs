@@ -50,7 +50,7 @@ use crate::{
     filters::{element_at_point, filter},
     node::PlatformNode,
     text::TextTokenizer,
-    util::from_cg_point,
+    util::from_view_point,
 };
 
 const PLACEHOLDER_ROOT_ID: NodeId = NodeId(0);
@@ -614,7 +614,8 @@ impl Adapter {
 
     // UIAccessibilityHitTest methods
 
-    /// Returns the accessibility element at the specified point.
+    /// Returns the accessibility element at the specified point, which is in
+    /// the coordinate space of the view.
     /// This corresponds to `accessibilityHitTest:withEvent:`.
     pub fn hit_test(&self, point: CGPoint) -> *mut NSObject {
         let context = get_or_init_context(&self.state, &self.activation_handler);
@@ -625,9 +626,7 @@ impl Adapter {
         let tree = context.tree.borrow();
         let tree_state = tree.state();
         let root = tree_state.root();
-        let Some(point) = from_cg_point(&view, &root, point) else {
-            return null_mut();
-        };
+        let point = from_view_point(&view, &root, point);
         let Some(node) = element_at_point(root, point) else {
             return null_mut();
         };
