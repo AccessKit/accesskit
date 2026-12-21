@@ -68,6 +68,26 @@
     * accesskit bumped from 0.17.0 to 0.17.1
     * accesskit_atspi_common bumped from 0.10.0 to 0.10.1
 
+## [0.25.0](https://github.com/AccessKit/accesskit/compare/accesskit_unix-v0.24.2...accesskit_unix-v0.25.0) (2026-12-21)
+
+
+### Features
+
+* Implement the Text property of AT-SPI Value interface ([#891](https://github.com/AccessKit/accesskit/issues/891)) ([f0a9cb9](https://github.com/AccessKit/accesskit/commit/f0a9cb92e8fe231290b17254b396390d258f1082))
+
+
+### Bug Fixes
+
+* Emit text attribute changes on AT-SPI ([c186b6f](https://github.com/AccessKit/accesskit/commit/c186b6fe24381e6ae8813ec940b9650f6e5cd4ae))
+* Update minimum supported Rust version to 1.89 ([#914](https://github.com/AccessKit/accesskit/issues/914)) ([f476f6b](https://github.com/AccessKit/accesskit/commit/f476f6b1c1856950c6f9b80a00f7d197dca47c1e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * accesskit_atspi_common bumped from 0.21.2 to 0.22.0
+
 ## [0.24.2](https://github.com/AccessKit/accesskit/compare/accesskit_unix-v0.24.1...accesskit_unix-v0.24.2) (2026-12-06)
 
 
