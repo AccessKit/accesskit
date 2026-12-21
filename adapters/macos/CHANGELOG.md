@@ -37,6 +37,27 @@
     * accesskit bumped from 0.16.2 to 0.16.3
     * accesskit_consumer bumped from 0.24.2 to 0.24.3
 
+## [0.28.0](https://github.com/AccessKit/accesskit/compare/accesskit_macos-v0.27.3...accesskit_macos-v0.28.0) (2026-12-21)
+
+
+### Features
+
+* Expose spelling and grammar errors on all platforms ([af860fa](https://github.com/AccessKit/accesskit/commit/af860fad8cdd24c53a92d7d12cb10db193beee7e))
+
+
+### Bug Fixes
+
+* Expose range value text as value description on macOS ([#919](https://github.com/AccessKit/accesskit/issues/919)) ([0e67cb5](https://github.com/AccessKit/accesskit/commit/0e67cb55053f23bbb561715461c8a3b5dda86f83))
+* Expose Toggled::Mixed state on macOS and iOS ([#899](https://github.com/AccessKit/accesskit/issues/899)) ([82f3f8e](https://github.com/AccessKit/accesskit/commit/82f3f8ea114561f640ca0119d4381fcf197945f4))
+* Update minimum supported Rust version to 1.89 ([#914](https://github.com/AccessKit/accesskit/issues/914)) ([f476f6b](https://github.com/AccessKit/accesskit/commit/f476f6b1c1856950c6f9b80a00f7d197dca47c1e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * accesskit_consumer bumped from 0.39.3 to 0.40.0
+
 ## [0.27.3](https://github.com/AccessKit/accesskit/compare/accesskit_macos-v0.27.2...accesskit_macos-v0.27.3) (2026-12-06)
 
 
